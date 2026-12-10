@@ -4,6 +4,7 @@ window.APP_CONFIG = {
   tenant: "34ad0193-12b6-4c78-a011-f9d150dc532d",                // Mappe-id (eller "organizations")
   copilot: {
     environmentId: "Default-34ad0193-12b6-4c78-a011-f9d150dc532d", // Copilot Studio → agent → Indstillinger → Avanceret → Metadata
+    speechEndpoint: "https://mailagent-tale-spakompagniet.cognitiveservices.azure.com/",
     speechResourceId: "/subscriptions/78536730-10b6-4e12-8cab-7eca91918642/resourceGroups/rg-mailagent/providers/Microsoft.CognitiveServices/accounts/mailagent-tale-spakompagniet",  // nøglefri stemme (Entra-rolle)
     agentIdentifier: "creeb_minmailagent_rZWINs",  // samme sted ("Schema name")
   },

@@ -304,17 +304,17 @@
   const azVoice = () => ls.get("alma.azvoice", "da-DK-ChristelNeural");
   let azAudio = null;
   function azStop() { if (azAudio) { try { azAudio.pause(); } catch (e) { /* */ } azAudio = null; } }
-  const azKeyless = () => !DEMO && !!cfg.speechResourceId && !!window.AppAuth;
+  const azKeyless = () => !DEMO && !!cfg.speechEndpoint && !!window.AppAuth;
   async function azAuthHeader() {
     if (azKey()) return { "Ocp-Apim-Subscription-Key": azKey() };
     const t = await AppAuth.token(["https://cognitiveservices.azure.com/.default"]);
-    return { Authorization: "Bearer aad#" + cfg.speechResourceId + "#" + t };
+    return { Authorization: "Bearer " + t };
   }
   async function azSpeak(text, waveId) {
     const esc = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
     const pct = Math.round((voiceRate() - 1) * 100);
     const ssml = `<speak version="1.0" xml:lang="da-DK" xmlns="http://www.w3.org/2001/10/synthesis"><voice name="${azVoice()}"><prosody rate="${pct >= 0 ? "+" : ""}${pct}%">${esc(text.slice(0, 3000))}</prosody></voice></speak>`;
-    const r = await fetch(`https://${azRegion()}.tts.speech.microsoft.com/cognitiveservices/v1`, { method: "POST", headers: Object.assign(await azAuthHeader(), { "Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3" }), body: ssml });
+    const r = await fetch(azKey() ? `https://${azRegion()}.tts.speech.microsoft.com/cognitiveservices/v1` : cfg.speechEndpoint + "tts/cognitiveservices/v1", { method: "POST", headers: Object.assign(await azAuthHeader(), { "Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3" }), body: ssml });
     if (!r.ok) throw new Error("Azure Speech svarede " + r.status);
     const url = URL.createObjectURL(await r.blob()); azStop();
     const a = new Audio(url); azAudio = a; const w = $(waveId);
