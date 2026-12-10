@@ -7,8 +7,7 @@
       "/icons/*",
       "/*.js",
       "/*.css",
-      "/*.webmanifest",
-      "/pack/*"
+      "/*.webmanifest"
     ]
   },
   "mimeTypes": {
@@ -19,13 +18,5 @@
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-cache",
     "Content-Security-Policy": "frame-ancestors 'self' https://*.office.com https://*.office365.com https://*.outlook.com https://*.microsoft.com https://*.cloud.microsoft https://*.live.com"
-  },
-  "routes": [
-    {
-      "route": "/pack/*",
-      "headers": {
-        "Access-Control-Allow-Origin": "*"
-      }
-    }
-  ]
+  }
 }
