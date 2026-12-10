@@ -483,6 +483,7 @@
   });
   document.addEventListener("submit", async (e) => {
     const f = e.target.closest("form[data-act]"), act = f && f.dataset.act; if (!f) return; e.preventDefault();
+    if (act === "manmove") return manMove(f);
     if (act === "srsearch") { const t = $("srq").value.trim().toLowerCase(); if (!t) return; let addr = t.includes("@") ? t : null; if (!addr && S.ov) { const hit = S.ov.inbox.find((m) => L.fromOf(m).name && L.fromOf(m).name.toLowerCase().includes(t)); addr = hit && L.fromOf(hit).address; } if (!addr) return toast("Fandt ingen i indbakken med det navn. Skriv e-mailadressen."); S.person = null; return openPerson(addr); }
     if (act === "addnote") { const t = $("nt").value.trim(); if (!t) return; const all = notes(); (all[S.person.adresse] = all[S.person.adresse] || []).push({ t: t.slice(0, 200), done: false }); ls.set("alma.notes", all); return renderSR(); }
     if (act === "addrule") { const c = $("rc").value.trim(), fo = $("rf").value; if (!c || !fo) return; ls.set("alma.rules", userRules().concat([{ id: "u" + Date.now(), name: c, contains: c, folder: fo, on: true }])); S.piles = null; toast("Regel lært: «" + c + "» → " + fo); return renderLearn(); }
