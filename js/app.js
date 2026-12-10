@@ -110,6 +110,7 @@
     const bt = (t, act, cls) => '<button type="button" class="btn ' + (cls || "ghost") + '" data-act="' + act + '">' + t + "</button>";
     const b = document.createElement("div"); b.className = "btns";
     b.innerHTML = bt("🔈 Læs op", "speak:brief", "") + bt("Hvad haster?", "gotab:briefing") + bt("Godkend kladder" + (S.ov.kladder ? " (" + S.ov.kladder + ")" : ""), "gotab:approve") + bt("Ryd op i mapper", "gotab:cleanup") + bt("Økonomi-nyheder", "news");
+    const rd = el.querySelector(".rd"); if (rd) rd.remove();
     el.querySelector(".b").appendChild(b);
   }
   function notifyNew(list) {
