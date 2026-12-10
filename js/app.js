@@ -85,6 +85,20 @@
     } catch (e) { S.wx = null; }
     return S.wx;
   }
+  const NEWS_RE = /rente|inflation|forbrug|bolig|byg|moms|afgift|told|fragt|transport|brændstof|diesel|energi|el-?pris|strøm|valuta|dollar|euro|konkurs|detail|handel|virksomhed|erhverv|økonomi|løn|skat|arbejdsløs|lager|import|eksport|vejr|storm|sne|is\b/i;
+  async function loadNews() {
+    if (S.news !== undefined && Date.now() - (S.newsAt || 0) < 600000) return S.news;
+    if (DEMO) { S.news = [{ kilde: "DR Penge", titel: "Nationalbanken holder renten uændret", link: "#" }, { kilde: "DR Indland", titel: "Byggeriet melder om faldende ordrer", link: "#" }]; S.newsAt = Date.now(); return S.news; }
+    try {
+      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 6000);
+      const r = await fetch("/api/news", { signal: ctl.signal }); clearTimeout(to);
+      if (!r.ok) throw new Error(r.status);
+      const j = await r.json(), all = j.items || [], rel = all.filter((x) => NEWS_RE.test(x.titel));
+      S.news = (rel.length >= 3 ? rel : rel.concat(all.filter((x) => !rel.includes(x)))).slice(0, 5);
+    } catch (e) { S.news = null; }
+    S.newsAt = Date.now(); return S.news;
+  }
+  const newsHtml = (n) => n && n.length ? n.map((x) => "• <a href=\"" + esc(x.link) + "\" target=\"_blank\" rel=\"noopener\">" + esc(x.titel) + "</a> <span class=\"muted\">" + esc(x.kilde) + "</span>").join("<br>") : "";
   const DOT = { grøn: "🟢", gul: "🟡", rød: "🔴" };
   function wxSpeech() {
     if (!S.wx) return "";
@@ -103,6 +117,7 @@
       const w = L.weatherAdvice(S.wx.daily, 0), w2 = L.weatherAdvice(S.wx.daily, 1);
       x += "<li>🌤 Vejret (" + esc(WX.navn) + "): " + Math.round(w.tmin) + "° til " + Math.round(w.tmax) + "°, vind op til " + Math.round(w.wind) + " m/s.<br>" + DOT[w.montage.niveau] + " <b>Montage:</b> " + esc(w.montage.tekst) + "<br>" + DOT[w.transport.niveau] + " <b>Transport:</b> " + esc(w.transport.tekst) + "<br><span class=\"muted\">I morgen: " + DOT[w2.montage.niveau] + " montage, " + DOT[w2.transport.niveau] + " transport (" + Math.round(w2.tmin) + "° til " + Math.round(w2.tmax) + "°, stød " + Math.round(w2.gust) + " m/s).</span></li>";
     } else x += "<li>🌤 Vejret kunne ikke hentes lige nu.</li>";
+    const nh = newsHtml(S.news); if (nh) x += "<li>📰 <b>Økonomi og erhverv</b><br>" + nh + "</li>";
     x += "</ul>";
     return x;
   }
@@ -494,7 +509,7 @@
       if (a === "srfind") return srFind();
       if (a === "agentbrief") return agentBrief();
       if (a === "gotab") return tab({ briefing: "brief", approve: "ap", cleanup: "clean" }[b] || b);
-      if (a === "news") return ask("Find 3 til 5 relevante økonomiske og erhvervsmæssige nyheder fra Danmark i dag for en virksomhed, der sælger og monterer spa, sauna og swimspa (fx renter, byggeri, forbrug, fragt, brændstof). Kort, med kilde.");
+      if (a === "news") { S.newsAt = 0; const n = await loadNews(); return addMsg("bot", n && n.length ? "📰 <b>Økonomi og erhverv lige nu</b><br>" + newsHtml(n) : "Jeg kunne ikke hente nyheder lige nu. Prøv igen om lidt."); }
       if (a === "speak") return speak(b === "brief" ? L.briefText(S.ov, S.ov.navn) + " " + wxSpeech() : S.repText || "", b === "brief" ? "w1" : "w2");
       if (a === "note") { const all = notes(), arr = all[S.person.adresse] || []; arr[+b].done = el.checked; all[S.person.adresse] = arr; return ls.set("alma.notes", all); }
       if (a === "pileitem") { const p = S.piles[+b], id = act.split(":").slice(2).join(":"); el.checked ? p.skip.delete(id) : p.skip.add(id); return; }
@@ -544,7 +559,7 @@
     await graph.init();
     chips(); await loadOv(); S.inOutlook ? trackItem() : 0;
     if (S.tab !== "chat") renderers[S.tab]();
-    await loadWx(); if (S.ov) { const el = addMsg("bot", briefingHtml()); briefingButtons(el); } else addMsg("bot", md("Hej, jeg er **" + esc(PN()) + "**."));
+    await Promise.all([loadWx(), loadNews()]); if (S.ov) { const el = addMsg("bot", briefingHtml()); briefingButtons(el); } else addMsg("bot", md("Hej, jeg er **" + esc(PN()) + "**."));
     setState("idle");
   }
   (async function main() {
