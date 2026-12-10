@@ -11,7 +11,7 @@ window.APP_CONFIG = {
   // false = dashboardet kan KUN læse. Alle flytninger går via agenten (godkendelseskort, via agenten).
   // true  = dashboardet må selv FLYTTE mails mellem mapper (kræver Mail.ReadWrite-tilladelse, skriver i din postkasse).
   //         Sletning, afsendelse og flytning til Slettet post er stadig spærret i koden.
-  directMove: false,
+  directMove: true,
   agentName: "Saga",                   // navnet i toppen af panelet (frit, fx "Min mailagent")
   reportSubject: "[Alma-rapport]",          // agentens dagsrapport-mail (se GUIDE, bilag B)
   vip: ["morten", "tina", "revisor", "bank"],
