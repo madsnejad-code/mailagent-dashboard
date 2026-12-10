@@ -11,7 +11,7 @@ window.APP_CONFIG = {
   // true  = dashboardet må selv FLYTTE mails mellem mapper (kræver Mail.ReadWrite-tilladelse, gratis i Credits).
   //         Sletning, afsendelse og flytning til Slettet post er stadig spærret i koden.
   directMove: false,
-  agentName: "Mailagent",                   // navnet i toppen af panelet (frit, fx "Min mailagent")
+  agentName: "Saga",                   // navnet i toppen af panelet (frit, fx "Min mailagent")
   reportSubject: "[Alma-rapport]",          // agentens dagsrapport-mail (se GUIDE, bilag B)
   vip: ["morten", "tina", "revisor", "bank"],
   keywords: ["reklamation", "haster", "faktura", "forsinket", "klage", "tilbud", "levering", "service"],

@@ -15,7 +15,7 @@
 
   const S = { ov: null, folders: null, piles: null, person: null, personAddr: null, style: null, since: null, report: undefined, approvals: [], tab: "chat", agentTone: "short", agentLang: "da", briefAgent: "", srResult: "", inOutlook: false, openMail: null, busy: false, mock: null };
   let graph, agent;
-  const PN = () => cfg.agentName || "Mailagent";
+  const PN = () => cfg.agentName || "Saga";
   const LOGO = (s) => `<svg viewBox="0 0 48 48" width="${s}" height="${s}" aria-hidden="true"><defs><linearGradient id="lg${s}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".55" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="#0e1740"/><rect x="1" y="1" width="46" height="46" rx="13" fill="none" stroke="url(#lg${s})" stroke-width="1.5" opacity=".8"/><path d="M24 9 L27.2 20.8 L39 24 L27.2 27.2 L24 39 L20.8 27.2 L9 24 L20.8 20.8Z" fill="url(#lg${s})"/></svg>`;
 
   /* ---------- Hukommelse i browseren: regler, journal, noter ---------- */
@@ -352,7 +352,7 @@
   function initVoicePanel() {
     $("vsel").addEventListener("change", (e) => { ls.set("alma.voice", e.target.value); fillVoiceUi(); });
     $("vrate").addEventListener("input", (e) => ls.set("alma.rate", +e.target.value));
-    $("vtest").addEventListener("click", () => speak("Hej, jeg er din mailagent. Sådan lyder jeg. Du har tre mails, der kræver dig i dag."));
+    $("vtest").addEventListener("click", () => speak("Hej, jeg er " + PN() + ".  Sådan lyder jeg. Du har tre mails, der kræver dig i dag."));
     $("azkey").value = azKey() ? "••••••••" : ""; $("azvoice").value = azVoice();
     $("azkey").addEventListener("change", (e) => { const v = e.target.value.trim(); if (/^•+$/.test(v)) return; ls.set("alma.azkey", v); e.target.value = v ? "••••••••" : ""; toast(v ? "Azure-nøgle gemt på denne enhed." : "Azure-nøgle fjernet."); });
     $("azvoice").addEventListener("change", (e) => ls.set("alma.azvoice", e.target.value));

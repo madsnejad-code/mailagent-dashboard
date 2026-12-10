@@ -2,7 +2,7 @@
 <html lang="da"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://appsforoffice.microsoft.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' https://*.tts.speech.microsoft.com https://graph.microsoft.com https://login.microsoftonline.com https://*.powerplatform.com https://*.api.powerplatform.com https://appsforoffice.microsoft.com; object-src 'none'; base-uri 'self'; form-action 'self'">
-<title>Mailagent · Spa Kompagniet</title>
+<title>Saga · Spa Kompagniet</title>
 <link rel="stylesheet" href="style.css">
 <link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#060a1c">
 <link rel="icon" href="icons/icon-32.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -12,14 +12,14 @@
 <script src="js/logic.js"></script><script src="js/graph.js"></script><script src="js/cards.js"></script>
 <script src="js/auth.js"></script><script src="js/agent.js"></script><script src="js/mock.js"></script>
 </head><body>
-<div id="login" class="overlay" hidden><div class="box"><h2>Spa Kompagniet<br><span class="pn">Mailagent</span></h2><p>Log ind med din arbejdskonto. Jeg læser din mail og kalender med dine egne rettigheder.</p><button class="btn big" data-act="signin" id="signin">Log ind med Microsoft</button><p id="lerr" class="err"></p><p><a href="?demo=1" class="lnk">Prøv demo uden login</a></p></div></div>
+<div id="login" class="overlay" hidden><div class="box"><h2>Spa Kompagniet<br><span class="pn">Saga</span></h2><p>Log ind med din arbejdskonto. Jeg læser din mail og kalender med dine egne rettigheder.</p><button class="btn big" data-act="signin" id="signin">Log ind med Microsoft</button><p id="lerr" class="err"></p><p><a href="?demo=1" class="lnk">Prøv demo uden login</a></p></div></div>
 <div id="demo" class="demo" hidden><b>DEMO</b> Fiktive data, ingen rigtig postkasse. <a href="./" class="lnk">Afslut demo</a></div>
 <main id="app">
 <section class="hero">
   <div class="avwrap" id="avw"><div id="av3d" aria-label="Agent" role="img"></div></div>
   <div class="hinfo">
     <small>Spa Kompagniet · Mailassistent</small>
-    <div class="nmx"><b class="pn">Mailagent</b></div>
+    <div class="nmx"><b class="pn">Saga</b></div>
     <div class="hrow"><span class="st"><i></i><span id="stt">Klar</span></span><button class="mini" data-act="refresh" title="Hent igen fra Outlook" id="refbtn">⟳ Opdater</button></div>
     <p id="greet">Henter din indbakke…</p>
   </div>
