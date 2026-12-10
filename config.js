@@ -7,8 +7,8 @@ window.APP_CONFIG = {
     speechResourceId: "/subscriptions/78536730-10b6-4e12-8cab-7eca91918642/resourceGroups/rg-mailagent/providers/Microsoft.CognitiveServices/accounts/mailagent-tale-spakompagniet",  // nøglefri stemme (Entra-rolle)
     agentIdentifier: "creeb_minmailagent_rZWINs",  // samme sted ("Schema name")
   },
-  // false = dashboardet kan KUN læse. Alle flytninger går via agenten (godkendelseskort, bruger Credits).
-  // true  = dashboardet må selv FLYTTE mails mellem mapper (kræver Mail.ReadWrite-tilladelse, gratis i Credits).
+  // false = dashboardet kan KUN læse. Alle flytninger går via agenten (godkendelseskort, via agenten).
+  // true  = dashboardet må selv FLYTTE mails mellem mapper (kræver Mail.ReadWrite-tilladelse, skriver i din postkasse).
   //         Sletning, afsendelse og flytning til Slettet post er stadig spærret i koden.
   directMove: false,
   agentName: "Saga",                   // navnet i toppen af panelet (frit, fx "Min mailagent")

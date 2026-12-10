@@ -1,5 +1,5 @@
 /* Mailagent: dashboard + Outlook-sidepanel (samme kode). Se GUIDE.md.
- * Principper: Graph læser gratis og direkte; agenten bruges kun når brugeren beder om det (Credits).
+ * Principper: Graph læser gratis og direkte; agenten bruges kun når brugeren beder om det.
  * Intet her kan slette eller sende. Se graph.js for hvidlisten. */
 (function () {
   "use strict";
@@ -126,10 +126,10 @@
   /* ---------- Briefing (gratis; agent kun hvis du beder om det) ---------- */
   function renderBrief() {
     const o = S.ov; if (!o) { $("v-brief").innerHTML = '<div class="card">Henter…</div>'; return; }
-    $("v-brief").innerHTML = `<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="avb" data-s="44" style="width:44px;height:44px;border-radius:50%;overflow:hidden;flex:none"></div><div><h3 style="margin:0">Briefing · ${new Date().toLocaleDateString("da-DK", { weekday: "long", day: "numeric", month: "long" })}</h3><small class="muted">Fra <span class="pn"></span> · bygget af din postkasse direkte, bruger ingen Credits</small></div></div>
+    $("v-brief").innerHTML = `<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="avb" data-s="44" style="width:44px;height:44px;border-radius:50%;overflow:hidden;flex:none"></div><div><h3 style="margin:0">Briefing · ${new Date().toLocaleDateString("da-DK", { weekday: "long", day: "numeric", month: "long" })}</h3><small class="muted">Fra <span class="pn"></span> · bygget af din postkasse direkte</small></div></div>
       <div class="brief" style="margin-top:10px">${esc(L.briefText(o, o.navn))}</div>
       ${S.briefAgent ? `<div class="draft" style="font-size:13px">${md(S.briefAgent)}</div>` : ""}
-      <div class="btns"><button class="btn" data-act="speak:brief">Læs op<span class="wave" id="w1"><i></i><i></i><i></i><i></i><i></i></span></button><button class="btn ghost" data-act="agentbrief" title="Bruger Copilot Credits">Lav dybere briefing med agenten (Credits)</button></div></div>
+      <div class="btns"><button class="btn" data-act="speak:brief">Læs op<span class="wave" id="w1"><i></i><i></i><i></i><i></i><i></i></span></button><button class="btn ghost" data-act="agentbrief">Lav dybere briefing med agenten</button></div></div>
       <div class="card"><h3>Kræver dig · åbn situationsrum</h3>${o.haster.map((x) => `<div class="row k" data-act="srmail:${esc(x.adresse)}"><span><i class="dot ${x.hvorfor.includes("VIP") || x.hvorfor.includes("vigtig") ? "r" : "y"}"></i>${esc(x.fra)}: ${esc(x.emne)}</span><em>${esc(x.hvorfor.join(" · "))} ›</em></div>`).join("") || '<div class="muted">Intet haster 🎉</div>'}</div>
       <div class="cols"><div class="card"><h3>Dagens møder</h3>${o.moeder.map((x) => `<div class="row"><span>${esc(x.start)} ${esc(x.emne)}</span><em>${esc(x.sted || "")}</em></div>`).join("") || '<div class="muted">Ingen møder i dag</div>'}</div>
       <div class="card"><h3>Postkassen lige nu</h3><div class="row"><span>Ulæste</span><em>${o.ulaeste}</em></div><div class="row"><span>I indbakken i alt</span><em>${o.i_alt}</em></div><div class="row"><span>Kladder der venter</span><em>${o.kladder}</em></div></div></div>`;
@@ -159,9 +159,9 @@
       <div class="cols"><div class="card"><h3>Historik</h3><div class="tl">${p.tidslinje.map((x) => `<div><small>${esc(fmtT(x.t))} · ${x.dir === "til" ? "du skrev" : "de skrev"}</small>${esc(x.emne)}</div>`).join("") || '<span class="muted">Ingen mails fundet</span>'}</div></div>
       <div class="card"><h3>Åbne punkter (dine egne noter)</h3>${nts.map((n, i) => `<label class="chk"><input type="checkbox" data-act="note:${i}" ${n.done ? "checked" : ""}><span>${esc(n.t)}</span></label>`).join("")}
       <form class="rowf" data-act="addnote" style="margin-top:8px"><input class="field" id="nt" aria-label="Nyt punkt" placeholder="Nyt punkt…"><button class="btn">Tilføj</button></form>
-      <div class="btns"><button class="btn ghost" data-act="srfind">Lad agenten finde åbne punkter (Credits)</button></div></div></div>
+      <div class="btns"><button class="btn ghost" data-act="srfind">Lad agenten finde åbne punkter</button></div></div></div>
       <div class="card"><h3>Svarkladde i din tone</h3><div class="rowf" style="align-items:center"><span class="muted">Tone</span><div class="seg">${[["short", "Som dig"], ["formal", "Formel"], ["warm", "Varm"]].map((x) => `<button class="${S.agentTone === x[0] ? "on" : ""}" data-act="tone:${x[0]}">${x[1]}</button>`).join("")}</div><span class="muted">Sprog</span><div class="seg">${[["da", "Dansk"], ["en", "English"], ["de", "Deutsch"]].map((x) => `<button class="${S.agentLang === x[0] ? "on" : ""}" data-act="lang:${x[0]}">${x[1]}</button>`).join("")}</div></div>
-      <div class="btns"><button class="btn ok" data-act="srdraft">Bed agenten skrive kladden (Credits)</button></div>
+      <div class="btns"><button class="btn ok" data-act="srdraft">Bed agenten skrive kladden</button></div>
       <div class="muted" style="margin-top:6px">Kladden lægges i Outlooks Kladder og vises under Godkend. Intet sendes, før du godkender.</div>
       ${S.srResult ? `<div class="draft">${md(S.srResult)}</div>` : ""}</div>`;
   }
@@ -193,13 +193,13 @@
     await ensureFolders(); if (!S.ov) return;
     if (!S.piles) S.piles = L.proposePiles(S.ov.inbox, S.folders, allRules(), S.ov.cfgUsed || cfg).map((p) => Object.assign(p, { st: 0, skip: new Set() }));
     const piles = S.piles, done = piles.filter((p) => p.st === 1).length, tot = piles.reduce((s, p) => s + (p.st === 1 ? p.moved || 0 : 0), 0);
-    const mode = cfg.directMove ? "Jeg flytter selv, når du godkender (gratis i Credits)." : "Når du godkender, beder jeg agenten flytte dem. Du får et godkendelseskort (bruger Credits).";
+    const mode = cfg.directMove ? "Jeg flytter selv, når du godkender." : "Når du godkender, beder jeg agenten flytte dem. Du får et godkendelseskort.";
     v.innerHTML = `<div class="card"><h3>Oprydningsforslag</h3><div class="brief" style="font-size:13px">${piles.reduce((s, p) => s + p.items.length, 0)} mails i ${piles.length} bunker. <b>Jeg flytter kun og sletter aldrig.</b> Mails fra VIP, med nøgleord, markeret eller vigtige ligger altid i fred. ${mode}</div><div class="bar" style="height:9px"><i style="width:${piles.length ? (done / piles.length) * 100 : 0}%"></i></div><div class="muted" style="margin-top:4px">${done} af ${piles.length} bunker udført · ${tot} mails flyttet</div></div>` +
       (piles.map((p, i) => { const n = p.items.filter((x) => !p.skip.has(x.id)).length; return `<div class="card" style="${p.st ? "opacity:.75" : ""}"><div style="display:flex;justify-content:space-between;gap:8px"><div><b>${esc(p.name)}</b><div class="muted">${n} mails${p.total > p.items.length ? " (viser de første " + p.items.length + ")" : ""}</div></div><div class="cnt">${n}</div></div>
         <details><summary class="muted" style="cursor:pointer">Gennemse mails</summary><div class="mails">${p.items.map((x) => `<label><input type="checkbox" data-act="pileitem:${i}:${esc(x.id)}" ${p.skip.has(x.id) ? "" : "checked"}><span>${esc(x.fra)}: ${esc(x.emne)}</span></label>`).join("")}</div></details>
         <div class="rowf" style="align-items:center"><span>Flyttes til <b>«${esc(p.folderName)}»</b></span>${p.isNew ? '<span class="pill p-vi">NY MAPPE</span>' : ""}
         ${p.st === 1 ? `<span class="pill p-ok">${p.agent ? "SENDT TIL AGENTEN" : "UDFØRT"}</span>${p.entry ? `<button class="btn ghost" data-act="pileundo:${i}">Fortryd</button>` : ""}` : `<button class="btn ok" data-act="pileok:${i}" ${n ? "" : "disabled"}>${p.isNew ? "Opret mappe og flyt" : "Godkend bunke"}</button>`}</div></div>`; }).join("") || '<div class="card muted">Ingen forslag lige nu. Din indbakke er ryddelig, eller reglerne under «Lærer» matcher ikke noget.</div>') +
-      (cfg.directMove ? "" : '<div class="muted">Tip: slå <code>directMove</code> til i config.js, hvis dashboardet selv må flytte (sparer Credits). Se guiden.</div>');
+      (cfg.directMove ? "" : '');
   }
   async function pileOk(i) {
     const p = S.piles[i], items = p.items.filter((x) => !p.skip.has(x.id)); if (!items.length || p.st) return;
@@ -274,7 +274,7 @@
     const st = S.style, rules = allRules();
     v.innerHTML = `<div class="card"><h3>Sådan skriver du, ifølge <span class="pn"></span></h3>${st.n ? [["Kort", st.kort], ["Direkte", st.direkte], ["Varm", st.varm], ["Formel", st.formel]].map((x) => `<div class="hb"><span>${x[0]}</span><div class="bar"><i style="width:${x[1]}%"></i></div><em>${x[1]}</em></div>`).join("") + `<div class="muted" style="margin-top:6px">Baseret på dine ${st.n} seneste sendte mails (gns. ${st.avgWords} ord). Hilsen: ${esc(st.hilsen || "–")} · afslutning: ${esc(st.afslutning || "–")}. Beregnet her i browseren, intet sendes videre.</div>` : '<div class="muted">Ingen sendte mails fundet.</div>'}</div>
       <div class="card"><h3>Lær mig en oprydningsregel</h3><form class="rowf" data-act="addrule"><input class="field" id="rc" aria-label="Indeholder" placeholder="Afsender eller emne indeholder… (fx fragtfirma)" maxlength="60"><select class="field" id="rf" aria-label="Mappe">${(S.folders || []).filter((f) => !L.isDeletedName(f.displayName)).map((f) => `<option>${esc(f.path)}</option>`).join("")}</select><button class="btn">Lær</button></form><div class="muted" style="margin-top:6px">Reglen bruges i Oprydning. VIP, nøgleord, markerede og vigtige mails flyttes stadig aldrig.</div>
-      <div class="rowf" style="margin-top:8px"><input class="field" id="tn" aria-label="Fortæl agenten" placeholder="Eller fortæl agenten noget at huske (Credits)…"><button class="btn ghost" data-act="teach">Fortæl agenten</button></div></div>
+      <div class="rowf" style="margin-top:8px"><input class="field" id="tn" aria-label="Fortæl agenten" placeholder="Eller fortæl agenten noget at huske…"><button class="btn ghost" data-act="teach">Fortæl agenten</button></div></div>
       <div class="card"><h3>Mine regler · ${rules.filter((r) => r.on).length} aktive</h3>${rules.map((r, i) => `<div class="tg"><div style="min-width:0"><div>${esc(r.name)} → <b>${esc(r.folder)}</b>${r.builtin ? "" : ' <span class="pill p-vi">DIN</span>'}</div></div><div style="display:flex;gap:6px;align-items:center"><button class="sw ${r.on ? "on" : ""}" role="switch" aria-checked="${!!r.on}" aria-label="Slå reglen til eller fra" data-act="rule:${esc(r.id)}:t"></button>${r.builtin ? "" : `<button class="mini" data-act="rule:${esc(r.id)}:d">Glem</button>`}</div></div>`).join("")}</div>
       <div class="card"><h3>VIP og nøgleord (config.js)</h3><div class="muted">VIP: ${esc((cfg.vip || []).join(", "))}<br>Nøgleord: ${esc((cfg.keywords || []).join(", "))}</div></div>`;
   }
@@ -466,7 +466,7 @@
     await graph.init();
     chips(); await loadOv(); S.inOutlook ? trackItem() : 0;
     if (S.tab !== "chat") renderers[S.tab]();
-    addMsg("bot", md("Hej, jeg er **" + esc(PN()) + "**. " + (S.ov ? esc(S.ov.haster.length ? S.ov.haster.length + " ting kræver dig. Se Briefing, eller spørg mig." : "Intet haster lige nu.") : "") + "\nJeg bruger kun Credits, når du beder agenten om noget. Overblikket her kommer direkte fra din postkasse."));
+    addMsg("bot", md("Hej, jeg er **" + esc(PN()) + "**. " + (S.ov ? esc(S.ov.haster.length ? S.ov.haster.length + " ting kræver dig. Se Briefing, eller spørg mig." : "Intet haster lige nu.") : "") + "\nOverblikket her kommer direkte fra din postkasse."));
     setState("idle");
   }
   (async function main() {
