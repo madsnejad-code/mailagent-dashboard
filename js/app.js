@@ -280,7 +280,18 @@
   /* ---------- Tale: browserens indbyggede Web Speech API (gratis, ingen betalte tjenester) ---------- */
   const TTS = !!window.speechSynthesis && typeof window.SpeechSynthesisUtterance !== "undefined";
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const plain = (t) => String(t || "").replace(/🔈 Læs op/g, "").replace(/\s+/g, " ").trim();
+  const plain = (t) => {
+    let x = String(t || "").replace(/🔈 Læs op/g, "");
+    x = x.replace(/```[\s\S]*?```/g, " ").replace(/`([^`]*)`/g, "$1");
+    x = x.replace(/!\[[^\]]*\]\([^)]*\)/g, " ").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/https?:\/\/\S+/g, "");
+    x = x.replace(/^\s{0,3}#{1,6}\s*(.+)$/gm, "$1.");
+    x = x.replace(/^\s*[-*•+]\s+/gm, ". ").replace(/^\s*\d+[.)]\s+/gm, ". ");
+    x = x.replace(/^\s*>\s?/gm, "").replace(/^\s*[-=_*]{3,}\s*$/gm, " ");
+    x = x.replace(/(\*\*|__|\*|_|~~|#|\|)/g, " ");
+    x = x.replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, "");
+    x = x.replace(/[ \t]+\n/g, "\n").replace(/\n+/g, ". ").replace(/([.!?:;,])\s*\.(\s|$)/g, "$1 ").replace(/\.(\s*\.)+/g, ".").replace(/\s+/g, " ").replace(/^\.\s*/, "");
+    return x.trim();
+  };
   let voiceWarned = false;
   const getVoices = () => (TTS ? speechSynthesis.getVoices() : []);
   const voicePref = () => ls.get("alma.voice", "");
