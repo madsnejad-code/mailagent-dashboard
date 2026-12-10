@@ -24,7 +24,7 @@
       const c = await client(), out = [];
       if (!convId) {
         const first = await c.startConversationAsync(true);
-        for (const a of first) { if (a.conversation && a.conversation.id && !convId) convId = a.conversation.id; if (a.type === "message" && a.text) out.push(a); }
+        for (const a of first) { if (a.conversation && a.conversation.id && !convId) convId = a.conversation.id; if (a.type === "message" && a.text && !/^\s*Hello!?\s+I.?m\b/i.test(a.text)) out.push(a); }
       }
       bump();
       const acts = await c.askQuestionAsync(text, convId);
