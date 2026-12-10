@@ -161,3 +161,4 @@ body.outlook .hero{padding:6px 10px 0}
 .vrow{display:flex;gap:6px}
 
 .bl{margin:8px 0 6px 0;padding-left:0;list-style:none}.bl li{margin:6px 0;line-height:1.45}
+.msg .b a{color:#67e8f9;text-decoration:underline}
