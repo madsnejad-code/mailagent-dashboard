@@ -285,7 +285,32 @@
   const getVoices = () => (TTS ? speechSynthesis.getVoices() : []);
   const voicePref = () => ls.get("alma.voice", "");
   const voiceRate = () => Math.min(1.3, Math.max(0.7, +ls.get("alma.rate", 0.95) || 0.95));
+  /* Azure Speech (naturlig dansk neural stemme). Nøglen gemmes kun i denne enhed (localStorage), aldrig i koden. */
+  const azKey = () => (ls.get("alma.azkey", "") || "").trim();
+  const azRegion = () => ls.get("alma.azregion", "northeurope");
+  const azVoice = () => ls.get("alma.azvoice", "da-DK-ChristelNeural");
+  let azAudio = null;
+  function azStop() { if (azAudio) { try { azAudio.pause(); } catch (e) { /* */ } azAudio = null; } }
+  async function azSpeak(text, waveId) {
+    const esc = (t) => t.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" }[c]));
+    const pct = Math.round((voiceRate() - 1) * 100);
+    const ssml = `<speak version="1.0" xml:lang="da-DK" xmlns="http://www.w3.org/2001/10/synthesis"><voice name="${azVoice()}"><prosody rate="${pct >= 0 ? "+" : ""}${pct}%">${esc(text.slice(0, 3000))}</prosody></voice></speak>`;
+    const r = await fetch(`https://${azRegion()}.tts.speech.microsoft.com/cognitiveservices/v1`, { method: "POST", headers: { "Ocp-Apim-Subscription-Key": azKey(), "Content-Type": "application/ssml+xml", "X-Microsoft-OutputFormat": "audio-24khz-48kbitrate-mono-mp3" }, body: ssml });
+    if (!r.ok) throw new Error("Azure Speech svarede " + r.status);
+    const url = URL.createObjectURL(await r.blob()); azStop();
+    const a = new Audio(url); azAudio = a; const w = $(waveId);
+    a.onplay = () => { setState("speaking"); w && w.classList.add("on"); };
+    a.onended = a.onerror = () => { setState("idle"); w && w.classList.remove("on"); URL.revokeObjectURL(url); };
+    await a.play();
+  }
   function speak(text, waveId) {
+    if (azKey()) {
+      speechSynthesis && speechSynthesis.cancel(); azStop(); if (!text) return;
+      return azSpeak(plain(text), waveId).catch((e) => { toast("Azure-stemmen virkede ikke (" + e.message + "). Bruger browserens stemme."); azFallback(text, waveId); });
+    }
+    azFallback(text, waveId);
+  }
+  function azFallback(text, waveId) {
     if (!TTS) return toast("Din browser kan ikke læse op.");
     speechSynthesis.cancel(); if (!text) return;
     const u = new SpeechSynthesisUtterance(plain(text)); u.lang = "da-DK"; u.rate = voiceRate();
@@ -309,6 +334,9 @@
     $("vsel").addEventListener("change", (e) => { ls.set("alma.voice", e.target.value); fillVoiceUi(); });
     $("vrate").addEventListener("input", (e) => ls.set("alma.rate", +e.target.value));
     $("vtest").addEventListener("click", () => speak("Hej, jeg er din mailagent. Sådan lyder jeg. Du har tre mails, der kræver dig i dag."));
+    $("azkey").value = azKey() ? "••••••••" : ""; $("azvoice").value = azVoice();
+    $("azkey").addEventListener("change", (e) => { const v = e.target.value.trim(); if (/^•+$/.test(v)) return; ls.set("alma.azkey", v); e.target.value = v ? "••••••••" : ""; toast(v ? "Azure-nøgle gemt på denne enhed." : "Azure-nøgle fjernet."); });
+    $("azvoice").addEventListener("change", (e) => ls.set("alma.azvoice", e.target.value));
     $("vclose").addEventListener("click", () => { $("vpanel").hidden = true; });
     fillVoiceUi();
     if (speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", fillVoiceUi);
