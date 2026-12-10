@@ -4,7 +4,7 @@ window.APP_CONFIG = {
   tenant: "34ad0193-12b6-4c78-a011-f9d150dc532d",                // Mappe-id (eller "organizations")
   copilot: {
     environmentId: "Default-34ad0193-12b6-4c78-a011-f9d150dc532d", // Copilot Studio → agent → Indstillinger → Avanceret → Metadata
-    agentIdentifier: "INDSÆT-SCHEMA-NAVN",  // samme sted ("Schema name")
+    agentIdentifier: "creeb_minmailagent_rZWINs",  // samme sted ("Schema name")
   },
   // false = dashboardet kan KUN læse. Alle flytninger går via agenten (godkendelseskort, bruger Credits).
   // true  = dashboardet må selv FLYTTE mails mellem mapper (kræver Mail.ReadWrite-tilladelse, gratis i Credits).
