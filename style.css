@@ -159,3 +159,5 @@ body.outlook .hero{padding:6px 10px 0}
 .vpanel select option{color:#000}
 .vhint{margin:0;color:#fbbf24;font-size:12px}
 .vrow{display:flex;gap:6px}
+
+.bl{margin:8px 0 6px 0;padding-left:0;list-style:none}.bl li{margin:6px 0;line-height:1.45}

@@ -54,7 +54,9 @@
   async function loadOv() {
     showErr(""); $("refbtn").disabled = true;
     try {
+      const prevIds = S.ov ? new Set((S.ov.inbox || []).map((m) => m.id)) : null;
       S.ov = await G.loadOverview(graph, cfg);
+      if (prevIds) notifyNew((S.ov.inbox || []).filter((m) => !prevIds.has(m.id) && m.isRead === false));
       const o = S.ov, h = new Date().getHours();
       $("greet").textContent = (h < 10 ? "Godmorgen" : h < 18 ? "Goddag" : "Godaften") + ", " + o.navn + ". " + (o.haster.length ? o.haster.length + " ting kræver dig." : "Intet haster lige nu.");
       $("kpis").innerHTML = [["#22d3ee", o.ulaeste, "ulæste"], ["#a78bfa", o.i_dag, "i dag"], ["#f472b6", o.haster.length, "kræver dig"], ["#fbbf24", o.moeder.length, "møder"], ["#34d399", o.kladder, "kladder"], ["#94a3b8", agent.calls(), "agent-kald i dag"]]
@@ -70,6 +72,55 @@
     const n = S.approvals.filter((a) => !a.done).length + (S.ov ? S.ov.kladder : 0), b = $("apb");
     b.textContent = n; b.hidden = !n;
     const k = $("kpis").querySelector(".k:last-child b"); if (k) k.textContent = agent.calls();
+  }
+
+  /* ---------- Vejr (Open-Meteo, gratis og uden nøgle) ---------- */
+  const WX = { lat: 56.27, lon: 9.78, navn: "Hinnerup/Østjylland", dage: ["i dag", "i morgen", "i overmorgen"] };
+  async function loadWx() {
+    if (DEMO) return (S.wx = { daily: { temperature_2m_max: [4, 3, 1], temperature_2m_min: [-1, -2, -4], precipitation_sum: [1, 6, 0], snowfall_sum: [0, 0, 3], wind_speed_10m_max: [7, 9, 12], wind_gusts_10m_max: [12, 16, 18] } });
+    try {
+      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 5000);
+      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + WX.lat + "&longitude=" + WX.lon + "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max,wind_gusts_10m_max&wind_speed_unit=ms&timezone=Europe%2FCopenhagen&forecast_days=3", { signal: ctl.signal });
+      clearTimeout(to); if (!r.ok) throw new Error(r.status); S.wx = await r.json();
+    } catch (e) { S.wx = null; }
+    return S.wx;
+  }
+  const DOT = { grøn: "🟢", gul: "🟡", rød: "🔴" };
+  function wxSpeech() {
+    if (!S.wx) return "";
+    const w = L.weatherAdvice(S.wx.daily, 0);
+    return "Vejret " + WX.dage[0] + ": " + Math.round(w.tmin) + " til " + Math.round(w.tmax) + " grader. Montage: " + w.montage.tekst + " Transport: " + w.transport.tekst;
+  }
+  function briefingHtml() {
+    const o = S.ov, n = new Date(), h = n.getHours();
+    const dato = n.toLocaleDateString("da-DK", { weekday: "long", day: "numeric", month: "long" });
+    let x = "<b>" + (h < 10 ? "Godmorgen" : h < 18 ? "Goddag" : "Godaften") + ", " + esc(o.navn) + ".</b> Her er dit overblik for " + esc(dato) + ".<ul class=\"bl\">";
+    x += "<li>📬 " + o.ulaeste + " ulæste, " + o.i_dag + " nye i dag" + (o.haster.length ? ", og <b>" + o.haster.length + " kræver dig</b>" : ", intet haster") + ".</li>";
+    if (o.haster.length) x += "<li>⚡ Øverst: " + o.haster.slice(0, 3).map((m) => "«" + esc(L.clip(m.emne, 50)) + "» fra " + esc(m.fra)).join("; ") + ".</li>";
+    x += "<li>📅 " + (o.moeder.length ? o.moeder.length + " møde" + (o.moeder.length === 1 ? "" : "r") + " i dag, første kl. " + esc(o.moeder[0].start) + ": " + esc(o.moeder[0].emne) : "Ingen møder i dag") + ".</li>";
+    if (o.kladder) x += "<li>✍️ " + o.kladder + (o.kladder === 1 ? " kladde venter" : " kladder venter") + " på dit ok.</li>";
+    if (S.wx) {
+      const w = L.weatherAdvice(S.wx.daily, 0), w2 = L.weatherAdvice(S.wx.daily, 1);
+      x += "<li>🌤 Vejret (" + esc(WX.navn) + "): " + Math.round(w.tmin) + "° til " + Math.round(w.tmax) + "°, vind op til " + Math.round(w.wind) + " m/s.<br>" + DOT[w.montage.niveau] + " <b>Montage:</b> " + esc(w.montage.tekst) + "<br>" + DOT[w.transport.niveau] + " <b>Transport:</b> " + esc(w.transport.tekst) + "<br><span class=\"muted\">I morgen: " + DOT[w2.montage.niveau] + " montage, " + DOT[w2.transport.niveau] + " transport (" + Math.round(w2.tmin) + "° til " + Math.round(w2.tmax) + "°, stød " + Math.round(w2.gust) + " m/s).</span></li>";
+    } else x += "<li>🌤 Vejret kunne ikke hentes lige nu.</li>";
+    x += "</ul>";
+    return x;
+  }
+  function briefingButtons(el) {
+    const bt = (t, act, cls) => '<button type="button" class="btn ' + (cls || "ghost") + '" data-act="' + act + '">' + t + "</button>";
+    const b = document.createElement("div"); b.className = "btns";
+    b.innerHTML = bt("🔈 Læs op", "speak:brief", "") + bt("Hvad haster?", "gotab:briefing") + bt("Godkend kladder" + (S.ov.kladder ? " (" + S.ov.kladder + ")" : ""), "gotab:approve") + bt("Ryd op i mapper", "gotab:cleanup") + bt("Økonomi-nyheder", "news");
+    el.querySelector(".b").appendChild(b);
+  }
+  function notifyNew(list) {
+    if (!list.length) return;
+    const first = list[0], txt = list.length === 1 ? "Ny mail fra " + L.fromOf(first) + ": " + L.clip(first.subject, 60) : list.length + " nye mails, fx fra " + L.fromOf(first);
+    toast(txt);
+    const el = addMsg("bot", "📬 <b>" + esc(txt) + "</b><br>" + list.slice(0, 4).map((m) => "• " + esc(L.fromOf(m)) + ": " + esc(L.clip(m.subject, 60))).join("<br>"));
+    const b = document.createElement("div"); b.className = "btns";
+    b.innerHTML = '<button type="button" class="btn" data-act="gotab:cleanup">Foreslå mappe</button><button type="button" class="btn ghost" data-act="gotab:briefing">Se hvad haster</button>';
+    el.querySelector(".b").appendChild(b);
+    try { if (window.Notification && Notification.permission === "granted" && document.hidden) new Notification(PN() + ": " + txt); } catch (e) { /* */ }
   }
 
   /* ---------- Chat ---------- */
@@ -418,7 +469,9 @@
       if (a === "srdraft") return srDraft();
       if (a === "srfind") return srFind();
       if (a === "agentbrief") return agentBrief();
-      if (a === "speak") return speak(b === "brief" ? L.briefText(S.ov, S.ov.navn) : S.repText || "", b === "brief" ? "w1" : "w2");
+      if (a === "gotab") return tab({ briefing: "brief", approve: "ap", cleanup: "clean" }[b] || b);
+      if (a === "news") return ask("Find 3 til 5 relevante økonomiske og erhvervsmæssige nyheder fra Danmark i dag for en virksomhed, der sælger og monterer spa, sauna og swimspa (fx renter, byggeri, forbrug, fragt, brændstof). Kort, med kilde.");
+      if (a === "speak") return speak(b === "brief" ? L.briefText(S.ov, S.ov.navn) + " " + wxSpeech() : S.repText || "", b === "brief" ? "w1" : "w2");
       if (a === "note") { const all = notes(), arr = all[S.person.adresse] || []; arr[+b].done = el.checked; all[S.person.adresse] = arr; return ls.set("alma.notes", all); }
       if (a === "pileitem") { const p = S.piles[+b], id = act.split(":").slice(2).join(":"); el.checked ? p.skip.delete(id) : p.skip.add(id); return; }
       if (a === "pileok") return pileOk(+b);
@@ -466,7 +519,7 @@
     await graph.init();
     chips(); await loadOv(); S.inOutlook ? trackItem() : 0;
     if (S.tab !== "chat") renderers[S.tab]();
-    addMsg("bot", md("Hej, jeg er **" + esc(PN()) + "**. " + (S.ov ? esc(S.ov.haster.length ? S.ov.haster.length + " ting kræver dig. Se Briefing, eller spørg mig." : "Intet haster lige nu.") : "") + "\nOverblikket her kommer direkte fra din postkasse."));
+    await loadWx(); if (S.ov) { const el = addMsg("bot", briefingHtml()); briefingButtons(el); } else addMsg("bot", md("Hej, jeg er **" + esc(PN()) + "**."));
     setState("idle");
   }
   (async function main() {
@@ -487,7 +540,7 @@
         if (S.tab !== "chat" && !talking) { S.folders = S.piles = S.person = S.style = S.since = null; S.report = undefined; renderers[S.tab](); }
       } finally { S.loading = false; }
     };
-    setInterval(auto, 90000);
+    setInterval(auto, 60000);
     document.addEventListener("visibilitychange", () => { if (!document.hidden) auto(); });
     window.addEventListener("focus", auto);
     window.__alma = { S, tab, ask, get graph() { return graph; }, get agent() { return agent; }, cfg };

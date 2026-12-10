@@ -144,6 +144,25 @@
     return p.join(" ");
   }
 
+
+  /* Vejr-vurdering for montage (udendørs, kran, tag) og transport af gods. d = Open-Meteo "daily" med arrays. */
+  function weatherAdvice(d, i) {
+    i = i || 0;
+    const g = (k) => (d[k] && d[k][i] != null ? d[k][i] : null);
+    const tmax = g("temperature_2m_max"), tmin = g("temperature_2m_min"), rain = g("precipitation_sum"), snow = g("snowfall_sum"), wind = g("wind_speed_10m_max"), gust = g("wind_gusts_10m_max");
+    const m = [], t = [];
+    let mLvl = 0, tLvl = 0; // 0 grøn, 1 gul, 2 rød
+    const up = (arr, lvl, txt, which) => { arr.push(txt); if (which === "m") mLvl = Math.max(mLvl, lvl); else tLvl = Math.max(tLvl, lvl); };
+    if (gust != null && gust >= 15) { up(m, 2, "kraftige vindstød (" + Math.round(gust) + " m/s): ingen løft med kran eller liftning af spa/sauna", "m"); up(t, 2, "kraftig sidevind: høj last og presenning på anhænger frarådes", "t"); }
+    else if (gust != null && gust >= 11) { up(m, 1, "friske vindstød (" + Math.round(gust) + " m/s): vær forsigtig ved løft og med paneler", "m"); up(t, 1, "mærkbar sidevind (" + Math.round(gust) + " m/s) med høj last", "t"); }
+    if (rain != null && rain >= 8) { up(m, 2, "meget regn (" + Math.round(rain) + " mm): udendørs montage og elarbejde bør udskydes", "m"); up(t, 1, "kraftig regn: længere bremselængde, dæk gods", "t"); }
+    else if (rain != null && rain >= 2) { up(m, 1, "regn (" + Math.round(rain) + " mm): dæk fundament og el", "m"); }
+    if (snow != null && snow >= 2) { up(m, 2, "sne (" + Math.round(snow) + " cm): glat adgang og fundament", "m"); up(t, 2, "snefald: regn med forsinkelser og glatte veje", "t"); }
+    if (tmin != null && tmin <= 0) { up(m, tmin <= -3 ? 2 : 1, "frost (" + Math.round(tmin) + "°): vand i spa og rør fryser, undgå fyldning og tætning/limning", "m"); up(t, 1, "risiko for glatte veje om morgenen", "t"); }
+    const lvl = (n) => (n === 2 ? "rød" : n === 1 ? "gul" : "grøn");
+    return { tmax, tmin, rain, snow, wind, gust, montage: { niveau: lvl(mLvl), tekst: m.length ? m.join("; ") + "." : "gode forhold." }, transport: { niveau: lvl(tLvl), tekst: t.length ? t.join("; ") + "." : "ingen vejrhindringer." } };
+  }
+
   const clip = (s, n) => { s = String(s == null ? "" : s).replace(/[\r\n\u0000-\u001f]+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 
   /* ---------- Oplæsning: vælg bedste danske stemme (gratis, browserens egne stemmer) ---------- */
@@ -170,5 +189,5 @@
   }
   function danishVoices(voices) { return (voices || []).filter((v) => voiceScore(v) >= 0).sort((a, b) => voiceScore(b) - voiceScore(a)); }
 
-  return { pickVoice, danishVoices, voiceScore, scoreMail, urgent, findFolder, isDeletedName, ruleMatches, proposePiles, hourHistogram, byFolder, analyzeStyle, parseReport, briefText, clip, fromOf };
+  return { pickVoice, danishVoices, voiceScore, scoreMail, urgent, findFolder, isDeletedName, ruleMatches, proposePiles, hourHistogram, byFolder, analyzeStyle, parseReport, briefText, weatherAdvice, clip, fromOf };
 });
