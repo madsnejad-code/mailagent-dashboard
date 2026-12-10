@@ -302,7 +302,7 @@
     const a = document.createElement("option"); a.value = ""; a.textContent = "Automatisk (bedste danske stemme)" + (!voicePref() && cur ? ": " + cur.name : ""); sel.appendChild(a);
     for (const v of dk) { const o = document.createElement("option"); o.value = v.name; o.textContent = v.name; sel.appendChild(o); }
     sel.value = voicePref() && dk.some((v) => v.name === voicePref()) ? voicePref() : "";
-    $("vnone").hidden = dk.length > 0;
+    $("vnone").hidden = dk.some((v) => /natural|neural/i.test(v.name));
     $("vrate").value = voiceRate();
   }
   function initVoicePanel() {
