@@ -1,10 +1,31 @@
 {
-  "navigationFallback": { "rewrite": "/index.html", "exclude": ["/js/*", "/vendor/*", "/icons/*", "/*.js", "/*.css", "/*.webmanifest"] },
-  "mimeTypes": { ".webmanifest": "application/manifest+json" },
+  "navigationFallback": {
+    "rewrite": "/index.html",
+    "exclude": [
+      "/js/*",
+      "/vendor/*",
+      "/icons/*",
+      "/*.js",
+      "/*.css",
+      "/*.webmanifest",
+      "/pack/*"
+    ]
+  },
+  "mimeTypes": {
+    ".webmanifest": "application/manifest+json"
+  },
   "globalHeaders": {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-cache",
     "Content-Security-Policy": "frame-ancestors 'self' https://*.office.com https://*.office365.com https://*.outlook.com https://*.microsoft.com https://*.cloud.microsoft https://*.live.com"
-  }
+  },
+  "routes": [
+    {
+      "route": "/pack/*",
+      "headers": {
+        "Access-Control-Allow-Origin": "*"
+      }
+    }
+  ]
 }
