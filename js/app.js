@@ -347,13 +347,31 @@
     S.repText = sum;
     v.innerHTML = `<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="avb" data-s="44" style="width:44px;height:44px;border-radius:50%;overflow:hidden;flex:none"></div><div style="flex:1"><h3 style="margin:0"><span class="pn"></span>s dagsrapport</h3><small class="muted">${rp ? "Fra agentens rapport-mail " + esc(fmtT(S.report.receivedDateTime)) : "Beregnet direkte fra din postkasse (agentens rapport er ikke fundet endnu)"}</small></div></div>
       <div class="brief" style="font-size:13px;margin-top:8px">${esc(sum)}</div>
-      <div class="btns"><button class="btn" data-act="speak:rep">Læs op<span class="wave" id="w2"><i></i><i></i><i></i><i></i><i></i></span></button></div></div>
+      <div class="btns"><button class="btn" data-act="savereport">Gem dagsrapport som kladde</button><button class="btn" data-act="speak:rep">Læs op<span class="wave" id="w2"><i></i><i></i><i></i><i></i><i></i></span></button></div></div>
       <div class="kp"><div class="card"><b style="color:#22d3ee">${rp ? rp.gennemgaaet : yest.length}</b><small>${rp ? "gennemgået" : "modtaget i går"}</small></div><div class="card"><b style="color:#a78bfa">${rp ? Object.values(rp.flyttet).reduce((a, b) => a + b, 0) : yest.length - inInbox}</b><small>flyttet på plads</small></div><div class="card"><b style="color:#f472b6">${rp ? rp.kladder : S.ov.kladder}</b><small>kladder</small></div><div class="card"><b style="color:#34d399">${rp ? rp.sendt : "–"}</b><small>sendt efter dit ok</small></div><div class="card"><b style="color:#fbbf24">0</b><small>slettet</small></div></div>
       <div class="cols"><div class="card"><h3>Hvor ligger gårsdagens mails nu</h3>${donut([["Stadig i indbakken", inInbox, "#94a3b8"], ["Flyttet til mapper", yest.length - inInbox, "#22d3ee"]], yest.length)}</div>
       <div class="card"><h3>Hvilke mapper</h3>${where.slice(0, 8).map((m) => `<div class="hb"><span>${esc(m[0])}</span><div class="bar"><i style="width:${(m[1] / (where[0][1] || 1)) * 100}%"></i></div><em>${m[1]}</em></div>`).join("") || '<span class="muted">Ingen mails i går</span>'}</div></div>
       ${rp ? `<div class="card"><h3>Agentens flytninger</h3>${Object.entries(rp.flyttet).map((m) => `<div class="hb"><span>${esc(m[0])}</span><div class="bar"><i style="width:${(m[1] / Math.max(...Object.values(rp.flyttet), 1)) * 100}%"></i></div><em>${m[1]}</em></div>`).join("")}</div>` : ""}
       <div class="card"><h3>Mails pr. time (i går)</h3>${hoursSvg(L.hourHistogram(yest, y0, d0))}</div>
       <div class="card"><h3>Flyttet af dashboardet de sidste 7 dage</h3><div class="muted">${jt ? jt + " mails i " + jr.length + " handlinger" : "Intet. " + (cfg.directMove ? "" : "Dashboardet flytter ikke selv; alt går via agenten.")}</div></div>`;
+  }
+
+  /* ---------- Dagsrapport som kladde: [Saga-rapport] ---------- */
+  async function saveReport(manual) {
+    if (!cfg.directMove || !graph) return manual && toast("Skriveadgang er ikke slået til.");
+    const day = new Date().toISOString().slice(0, 10);
+    if (!manual && ls.get("saga.reportDay", "") === day) return;
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const jr = journal().filter((j) => j.ts >= d0.getTime()), moved = jr.reduce((x, j) => x + (j.n || 0), 0);
+    if (!manual && !jr.length) return;
+    const o = S.ov || {}, byF = {}; jr.forEach((j) => { byF[j.folder] = (byF[j.folder] || 0) + (j.n || 0); });
+    const dato = new Date().toLocaleDateString("da-DK", { day: "numeric", month: "long", year: "numeric" });
+    const resume = "Saga har i dag flyttet " + moved + " mails, og " + (o.kladder || 0) + " kladder venter på dit ok. Intet er sendt, og intet er slettet.";
+    const json = { dato: day, gennemgaaet: moved, flyttet: byF, kladder: o.kladder || 0, sendt: 0, slettet: 0, resume };
+    const html = "<h3>Sagas dagsrapport " + esc(dato) + "</h3><p>" + esc(resume) + "</p><ul>" + (Object.entries(byF).map((e) => "<li>" + esc(e[0]) + ": " + e[1] + "</li>").join("") || "<li>Ingen flytninger i dag</li>") + "</ul><pre id=\"alma-report\">" + esc(JSON.stringify(json)) + "</pre>";
+    await G.saveReportDraft(graph, "[Saga-rapport] " + dato, html);
+    ls.set("saga.reportDay", day);
+    toast("Dagsrapporten ligger som kladde i Kladder.");
   }
 
   /* ---------- Lærer ---------- */
@@ -492,6 +510,7 @@
     if (el.tagName === "FORM") return;
     try {
       if (a === "tab") return tab(b);
+      if (act === "savereport") return saveReport(true);
       if (a === "signin") { $("lerr").textContent = ""; try { await AppAuth.signIn(); $("login").hidden = true; return start(); } catch (er) { $("lerr").textContent = er.message; return; } }
       if (a === "refresh") { S.folders = S.piles = S.person = S.style = S.since = null; S.report = undefined; await loadOv(); return renderers[S.tab](); }
       if (a === "ask") return ask(el._q);
@@ -581,6 +600,7 @@
       } finally { S.loading = false; }
     };
     setInterval(auto, 60000);
+    setInterval(() => { if (new Date().getHours() >= 16) saveReport(false).catch(() => {}); }, 600000); // dagsrapport-kladde efter kl. 16, én gang om dagen, kun hvis der er flyttet noget
     document.addEventListener("visibilitychange", () => { if (!document.hidden) auto(); });
     window.addEventListener("focus", auto);
     window.__alma = { S, tab, ask, get graph() { return graph; }, get agent() { return agent; }, cfg };

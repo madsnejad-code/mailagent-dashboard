@@ -73,6 +73,7 @@
         msg.parentFolderId = nf.id; msg.id = "AAMk-moved-" + (++nid); return json(msg, 201);
       }
       if (method === "POST" && path === "/me/mailFolders") { const f = { id: "F-new-" + (++nid), displayName: JSON.parse(init.body).displayName }; F.push(f); return json(fOut(f), 201); }
+      if (method === "POST" && path === "/me/messages") { const b = JSON.parse(init.body), dr = fByWk("drafts"); const d = { id: "AAMk-draft-" + (++nid), subject: b.subject, body: b.body, parentFolderId: dr.id, isRead: true, isDraft: true, receivedDateTime: new Date().toISOString(), sentDateTime: new Date().toISOString(), from: { emailAddress: { name: "Tina (demo)", address: "tina@spakompagniet.example" } }, toRecipients: [] }; msgs.push(d); return json(d, 201); }
       if (method !== "GET") return json({ error: "not supported in demo" }, 405);
       if (path === "/me") return json({ displayName: "Tina (demo)", givenName: "Tina", userPrincipalName: "tina@spakompagniet.example" });
       if (path === "/me/mailFolders") return json({ value: F.filter((f) => !f.parent).map(fOut) });

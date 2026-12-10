@@ -26,6 +26,11 @@
       if (Logic.isDeletedName(body.displayName)) throw new Error("Blokeret: mappenavn ligner Slettet post");
       return;
     }
+    if (method === "POST" && p === "/me/messages") { // kun en rapport-kladde: aldrig modtagere, aldrig afsendelse
+      const ok = body && typeof body.subject === "string" && /^\[Saga-rapport\]/.test(body.subject) && !body.toRecipients && !body.ccRecipients && !body.bccRecipients && Object.keys(body).every((k) => k === "subject" || k === "body");
+      if (!ok) throw new Error("Blokeret: kun [Saga-rapport]-kladder uden modtagere må oprettes");
+      return;
+    }
     throw new Error("Blokeret af sikkerhedsregel: " + method + " " + p);
   }
 
@@ -137,7 +142,8 @@
 
   /* ---------- Handlinger (kun hvis allowMove) ---------- */
   async function createFolder(g, name) { return g.call("POST", "/me/mailFolders", { displayName: name }); }
+  async function saveReportDraft(g, subject, html) { return g.call("POST", "/me/messages", { subject, body: { contentType: "html", content: html } }); }
   async function moveMessage(g, id, destinationId) { return g.call("POST", "/me/messages/" + encodeURIComponent(id) + "/move", { destinationId }); }
 
-  return { createGraph, check, loadFolders, loadOverview, loadPerson, loadSent, loadSince, findReport, createFolder, moveMessage, MSG_SEL };
+  return { createGraph, check, loadFolders, loadOverview, loadPerson, loadSent, loadSince, findReport, createFolder, moveMessage, saveReportDraft, MSG_SEL };
 });
