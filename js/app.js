@@ -60,6 +60,8 @@
       $("kpis").innerHTML = [["#22d3ee", o.ulaeste, "ulæste"], ["#a78bfa", o.i_dag, "i dag"], ["#f472b6", o.haster.length, "kræver dig"], ["#fbbf24", o.moeder.length, "møder"], ["#34d399", o.kladder, "kladder"], ["#94a3b8", agent.calls(), "agent-kald i dag"]]
         .map((k) => `<div class="k"><b style="color:${k[0]}">${k[1]}</b><small>${k[2]}</small></div>`).join("");
       badge();
+      S.lastLoad = Date.now(); const hm = new Date().toLocaleTimeString("da-DK", { hour: "2-digit", minute: "2-digit" });
+      $("refbtn").textContent = "⟳ Opdater (" + hm + ")";
     } catch (e) { showErr("Kunne ikke hente overblik: " + e.message); }
     $("refbtn").disabled = false;
     $("foot").textContent = "Læser med dit eget login. Sletter aldrig · sender aldrig uden dit klik · " + (cfg.directMove ? "kan selv flytte mails" : "flytter kun via agenten") + (DEMO ? " · DEMO" : "");
@@ -468,6 +470,20 @@
     if (!DEMO && S.inOutlook && Office.context && Office.context.mailbox) { /* panel */ }
     if ("serviceWorker" in navigator && !S.inOutlook && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
     await start();
+    // Auto-opdatering: hent nye mails hvert 90. sekund og når vinduet får fokus igen
+    const auto = async () => {
+      if (DEMO || document.hidden || !S.ov || S.loading) return;
+      if (S.lastLoad && Date.now() - S.lastLoad < 30000) return;
+      S.loading = true;
+      try {
+        await loadOv();
+        const talking = azAudio || (window.speechSynthesis && speechSynthesis.speaking);
+        if (S.tab !== "chat" && !talking) { S.folders = S.piles = S.person = S.style = S.since = null; S.report = undefined; renderers[S.tab](); }
+      } finally { S.loading = false; }
+    };
+    setInterval(auto, 90000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) auto(); });
+    window.addEventListener("focus", auto);
     window.__alma = { S, tab, ask, get graph() { return graph; }, get agent() { return agent; }, cfg };
   })();
 })();
