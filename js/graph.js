@@ -91,7 +91,7 @@
       g.get("/me/mailFolders/inbox?$select=unreadItemCount,totalItemCount"),
       g.getAll("/me/mailFolders/inbox/messages?$top=100&$orderby=receivedDateTime desc&$select=" + MSG_SEL, 100),
       g.get("/me/calendarView?startDateTime=" + s0.toISOString() + "&endDateTime=" + new Date(s0.getTime() + 864e5).toISOString() + "&$orderby=start/dateTime&$top=20&$select=subject,start,end,location,isOnlineMeeting"),
-      g.getAll("/me/mailFolders/drafts/messages?$top=50&$orderby=lastModifiedDateTime desc&$select=id,subject,toRecipients,bodyPreview,webLink,lastModifiedDateTime", 50),
+      g.getAll("/me/mailFolders/drafts/messages?$top=50&$orderby=lastModifiedDateTime desc&$select=id,subject,toRecipients,bodyPreview,webLink,lastModifiedDateTime,isDraft", 50).then((l) => l.filter((d) => d.isDraft !== false)),
     ]);
     const prof = (cfg.profiles || {})[String(me.userPrincipalName || "").toLowerCase()] || {};
     cfg = Object.assign({}, cfg, prof); // personlige VIP/nøgleord pr. bruger (config.js: profiles)
