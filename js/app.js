@@ -1,0 +1,410 @@
+/* Mailagent: dashboard + Outlook-sidepanel (samme kode). Se GUIDE.md.
+ * Principper: Graph læser gratis og direkte; agenten bruges kun når brugeren beder om det (Credits).
+ * Intet her kan slette eller sende. Se graph.js for hvidlisten. */
+(function () {
+  "use strict";
+  const cfg = window.APP_CONFIG, $ = (id) => document.getElementById(id), L = window.Logic, G = window.GraphLib;
+  const qs = new URLSearchParams(location.search);
+  const DEMO = qs.get("demo") === "1";
+  if (DEMO && qs.get("move") === "1") cfg.directMove = true;
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const md = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/^- (.+)$/gm, "• $1").replace(/\n/g, "<br>");
+  const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
+  const toast = (t) => { const e = $("toast"); e.textContent = t; e.classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.add("hidden"), 3500); };
+  const fmtT = (iso) => { const d = new Date(iso), n = new Date(), t = d.toLocaleTimeString("da-DK", { hour: "2-digit", minute: "2-digit" }); return d.toDateString() === n.toDateString() ? "i dag " + t : d.toLocaleDateString("da-DK", { day: "numeric", month: "short" }) + " " + t; };
+
+  const S = { ov: null, folders: null, piles: null, person: null, personAddr: null, style: null, since: null, report: undefined, approvals: [], tab: "chat", agentTone: "short", agentLang: "da", briefAgent: "", srResult: "", inOutlook: false, openMail: null, busy: false, mock: null };
+  let graph, agent;
+  const PN = () => cfg.agentName || "Mailagent";
+  const LOGO = (s) => `<svg viewBox="0 0 48 48" width="${s}" height="${s}" aria-hidden="true"><defs><linearGradient id="lg${s}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".55" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="#0e1740"/><rect x="1" y="1" width="46" height="46" rx="13" fill="none" stroke="url(#lg${s})" stroke-width="1.5" opacity=".8"/><path d="M24 9 L27.2 20.8 L39 24 L27.2 27.2 L24 39 L20.8 27.2 L9 24 L20.8 20.8Z" fill="url(#lg${s})"/></svg>`;
+
+  /* ---------- Hukommelse i browseren: regler, journal, noter ---------- */
+  const userRules = () => ls.get("alma.rules", []);
+  const ruleOff = () => ls.get("alma.ruleOff", {});
+  const allRules = () => (cfg.rules || []).map((r) => Object.assign({}, r, { on: !ruleOff()[r.id], builtin: true })).concat(userRules().map((r) => ({ id: r.id, name: r.name || r.contains, folder: r.folder, contains: r.contains, on: r.on !== false })));
+  const journal = () => ls.get("alma.journal", []);
+  const notes = () => ls.get("alma.notes", {});
+
+  /* ---------- Avatar og status ---------- */
+  const LBL = { idle: "Klar", listening: "Lytter…", thinking: "Arbejder…", speaking: "Svarer…" };
+  function setState(s, ms) {
+    $("avw").className = "avwrap s-" + s; $("stt").textContent = LBL[s];
+    if (ms) setTimeout(() => { if ($("avw").className === "avwrap s-" + s) setState("idle"); }, ms);
+  }
+  function applyPersona() {
+    document.querySelectorAll(".pn").forEach((e) => (e.textContent = PN()));
+    document.querySelectorAll(".avs").forEach((e) => (e.innerHTML = LOGO(30)));
+    document.querySelectorAll(".avb").forEach((e) => (e.innerHTML = LOGO(+e.dataset.s || 44)));
+    $("av3d").innerHTML = LOGO(96); document.title = PN() + " · Spa Kompagniet";
+  }
+
+  /* ---------- Faner ---------- */
+  const renderers = { chat: () => {}, brief: renderBrief, sr: renderSR, ap: renderAp, clean: renderClean, rep: renderRep, learn: renderLearn };
+  async function tab(t) {
+    S.tab = t;
+    document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.act === "tab:" + t));
+    document.querySelectorAll(".pv").forEach((v) => v.classList.toggle("on", v.id === "v-" + t));
+    $("in").classList.toggle("hidden", false);
+    try { await renderers[t](); } catch (e) { showErr("Kunne ikke hente data: " + e.message); }
+    applyPersona();
+  }
+  const showErr = (m) => { $("err").textContent = m; };
+
+  /* ---------- Overblik (Graph, gratis) ---------- */
+  async function loadOv() {
+    showErr(""); $("refbtn").disabled = true;
+    try {
+      S.ov = await G.loadOverview(graph, cfg);
+      const o = S.ov, h = new Date().getHours();
+      $("greet").textContent = (h < 10 ? "Godmorgen" : h < 18 ? "Goddag" : "Godaften") + ", " + o.navn + ". " + (o.haster.length ? o.haster.length + " ting kræver dig." : "Intet haster lige nu.");
+      $("kpis").innerHTML = [["#22d3ee", o.ulaeste, "ulæste"], ["#a78bfa", o.i_dag, "i dag"], ["#f472b6", o.haster.length, "kræver dig"], ["#fbbf24", o.moeder.length, "møder"], ["#34d399", o.kladder, "kladder"], ["#94a3b8", agent.calls(), "agent-kald i dag"]]
+        .map((k) => `<div class="k"><b style="color:${k[0]}">${k[1]}</b><small>${k[2]}</small></div>`).join("");
+      badge();
+    } catch (e) { showErr("Kunne ikke hente overblik: " + e.message); }
+    $("refbtn").disabled = false;
+    $("foot").textContent = "Læser med dit eget login. Sletter aldrig · sender aldrig uden dit klik · " + (cfg.directMove ? "kan selv flytte mails" : "flytter kun via agenten") + (DEMO ? " · DEMO" : "");
+  }
+  function badge() {
+    const n = S.approvals.filter((a) => !a.done).length + (S.ov ? S.ov.kladder : 0), b = $("apb");
+    b.textContent = n; b.hidden = !n;
+    const k = $("kpis").querySelector(".k:last-child b"); if (k) k.textContent = agent.calls();
+  }
+
+  /* ---------- Chat ---------- */
+  const log = () => $("chat");
+  function addMsg(cls, html) {
+    const d = document.createElement("div"); d.className = "msg " + (cls === "me" ? "me" : "");
+    d.innerHTML = (cls === "me" ? "" : '<div class="avs"></div>') + `<div class="b ${cls === "me" ? "u" : cls === "bot" ? "a" : cls}">${html}</div>`;
+    if (cls === "bot") { const rb = document.createElement("button"); rb.type = "button"; rb.className = "mini rd"; rb.textContent = "🔈 Læs op"; rb.dataset.act = "readmsg"; rb.hidden = !TTS; d.querySelector(".b").appendChild(rb); }
+    log().appendChild(d); d.querySelector(".avs") && (d.querySelector(".avs").innerHTML = LOGO(30)); $("pb").scrollTop = $("pb").scrollHeight; return d;
+  }
+  function renderActivities(acts) {
+    for (const a of acts) {
+      const v = Cards.activityToView(a);
+      if (!v.text && !v.lines.length && !v.buttons.length && !v.unsupported) continue;
+      const el = addMsg("bot", md(v.text)); if (autoRead() && v.text) speak(v.text);
+      const bub = el.querySelector(".b");
+      if (v.lines.length) { const c = document.createElement("div"); c.className = "lines"; c.textContent = v.lines.join("\n"); bub.appendChild(c); }
+      if (v.unsupported) { const n = document.createElement("div"); n.className = "note"; n.textContent = "Agenten viste et kort, som ikke kan vises helt her. Åbn agenten i Teams eller Copilot for at gennemføre den handling."; bub.appendChild(n); }
+      if (v.buttons.length) {
+        const b = document.createElement("div"); b.className = "btns";
+        const entry = Cards.needsDecision(v) ? { id: "a" + Date.now() + Math.random().toString(36).slice(2, 6), title: v.lines[0] || v.text || "Handling kræver dit ok", lines: v.lines.slice(1), buttons: v.buttons, done: null, btns: b } : null;
+        for (const btn of v.buttons) { const x = document.createElement("button"); x.className = "btn" + (/godkend|ja|ok/i.test(btn.title) ? " ok" : " ghost"); x.textContent = btn.title; x.dataset.act = "card"; x._btn = btn; x._entry = entry; b.appendChild(x); }
+        bub.appendChild(b); if (entry) { S.approvals.push(entry); badge(); }
+      }
+    }
+  }
+  async function turn(fn, label) {
+    if (S.busy) return toast("Vent et øjeblik, jeg arbejder stadig."); S.busy = true; $("go").disabled = true; setState("thinking");
+    const w = addMsg("tool", "⚙ " + esc(label || "Agenten arbejder…"));
+    try { renderActivities(await fn()); setState("speaking", 1800); } catch (e) { addMsg("err", esc("Agenten svarede ikke: " + e.message)); setState("idle"); }
+    w.remove(); S.busy = false; $("go").disabled = false; badge();
+  }
+  async function ask(text, opts) {
+    text = String(text || "").trim(); if (!text) return;
+    opts = opts || {}; if (S.tab !== "chat" && !opts.stay) await tab("chat");
+    addMsg("me", esc(opts.shown || text));
+    let full = text;
+    if (S.openMail) full += "\n\n[Brugeren har denne mail åben i Outlook: " + S.openMail + "]";
+    await turn(() => agent.ask(full));
+    if (opts.after) opts.after();
+  }
+  async function cardAct(btn, entry) {
+    if (entry) { if (entry.done) return; entry.done = btn.title; entry.btns && entry.btns.querySelectorAll("button").forEach((b) => (b.disabled = true)); }
+    addMsg("me", esc(btn.title));
+    await turn(() => (btn.kind === "submit" ? agent.submit(btn.value) : agent.ask(String(btn.value))), "Sender dit svar til agenten…");
+    if (S.tab === "ap") renderAp();
+  }
+  function chips() {
+    const c = [["Hvad haster?", "Hvad haster i min indbakke lige nu? Hold det kort."], ["Foreslå oprydning", "Se mine mapper og de 40 nyeste mails i indbakken, og foreslå hvilke der kan flyttes til eksisterende mapper. Vis en liste først. Lad mails der kræver handling ligge."]];
+    if (S.openMail) c.unshift(["Opsummér åben mail", "Opsummér den åbne mail kort og sig hvad jeg bør gøre."], ["Svarkladde til åben mail", "Skriv en svarkladde til den åbne mail. Marker [udfyld: …] hvor du mangler fakta. Send den ikke."]);
+    $("sug").innerHTML = ""; c.forEach(([l, q]) => { const b = document.createElement("button"); b.textContent = l; b.dataset.act = "ask"; b._q = q; $("sug").appendChild(b); });
+  }
+
+  /* ---------- Briefing (gratis; agent kun hvis du beder om det) ---------- */
+  function renderBrief() {
+    const o = S.ov; if (!o) { $("v-brief").innerHTML = '<div class="card">Henter…</div>'; return; }
+    $("v-brief").innerHTML = `<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="avb" data-s="44" style="width:44px;height:44px;border-radius:50%;overflow:hidden;flex:none"></div><div><h3 style="margin:0">Briefing · ${new Date().toLocaleDateString("da-DK", { weekday: "long", day: "numeric", month: "long" })}</h3><small class="muted">Fra <span class="pn"></span> · bygget af din postkasse direkte, bruger ingen Credits</small></div></div>
+      <div class="brief" style="margin-top:10px">${esc(L.briefText(o, o.navn))}</div>
+      ${S.briefAgent ? `<div class="draft" style="font-size:13px">${md(S.briefAgent)}</div>` : ""}
+      <div class="btns"><button class="btn" data-act="speak:brief">Læs op<span class="wave" id="w1"><i></i><i></i><i></i><i></i><i></i></span></button><button class="btn ghost" data-act="agentbrief" title="Bruger Copilot Credits">Lav dybere briefing med agenten (Credits)</button></div></div>
+      <div class="card"><h3>Kræver dig · åbn situationsrum</h3>${o.haster.map((x) => `<div class="row k" data-act="srmail:${esc(x.adresse)}"><span><i class="dot ${x.hvorfor.includes("VIP") || x.hvorfor.includes("vigtig") ? "r" : "y"}"></i>${esc(x.fra)}: ${esc(x.emne)}</span><em>${esc(x.hvorfor.join(" · "))} ›</em></div>`).join("") || '<div class="muted">Intet haster 🎉</div>'}</div>
+      <div class="cols"><div class="card"><h3>Dagens møder</h3>${o.moeder.map((x) => `<div class="row"><span>${esc(x.start)} ${esc(x.emne)}</span><em>${esc(x.sted || "")}</em></div>`).join("") || '<div class="muted">Ingen møder i dag</div>'}</div>
+      <div class="card"><h3>Postkassen lige nu</h3><div class="row"><span>Ulæste</span><em>${o.ulaeste}</em></div><div class="row"><span>I indbakken i alt</span><em>${o.i_alt}</em></div><div class="row"><span>Kladder der venter</span><em>${o.kladder}</em></div></div></div>`;
+  }
+  async function agentBrief() {
+    await ask("Lav min morgenbriefing: hvad haster i indbakken, hvad står i kalenderen i dag, og hvad bør jeg svare på først? Hold det kort.", {});
+  }
+
+  /* ---------- Situationsrum ---------- */
+  async function openPerson(addr) {
+    S.personAddr = addr; await tab("sr");
+  }
+  async function renderSR() {
+    const v = $("v-sr"), o = S.ov; if (!o) return;
+    const quick = []; const seen = new Set();
+    for (const x of o.haster) if (x.adresse && !seen.has(x.adresse)) { seen.add(x.adresse); quick.push([x.fra, x.adresse]); }
+    if (S.openMailAddr && !seen.has(S.openMailAddr)) quick.unshift(["Åben mail", S.openMailAddr]);
+    if (!S.personAddr && quick[0]) S.personAddr = quick[0][1];
+    let head = `<div class="seg" style="margin-bottom:10px">${quick.map((q) => `<button class="${q[1] === S.personAddr ? "on" : ""}" data-act="srmail:${esc(q[1])}">${esc(q[0])}</button>`).join("")}</div>
+      <form class="rowf" data-act="srsearch" style="margin-bottom:10px"><input class="field" id="srq" aria-label="Find person" placeholder="Skriv e-mailadresse eller navn (fra din indbakke)"><button class="btn">Find</button></form>`;
+    if (!S.personAddr) { v.innerHTML = head + '<div class="card muted">Vælg en person ovenfor, eller søg.</div>'; return; }
+    v.innerHTML = head + '<div class="card muted">Henter historik…</div>';
+    if (!S.person || S.person.adresse !== S.personAddr) S.person = await G.loadPerson(graph, S.personAddr);
+    const p = S.person, nts = notes()[p.adresse] || [];
+    v.innerHTML = head + `<div class="card"><div style="font-family:var(--disp);font-size:20px;font-weight:300">${esc(p.navn)}</div><div class="muted">${esc(p.adresse)}</div>
+      <div style="margin-top:6px"><span class="pill p-cy">${p.antalFra} mails fra</span> <span class="pill p-warn">${p.ulaeste} ulæste</span> ${p.seneste ? `<span class="pill p-vi">senest ${esc(fmtT(p.seneste))}</span>` : ""}</div></div>
+      <div class="cols"><div class="card"><h3>Historik</h3><div class="tl">${p.tidslinje.map((x) => `<div><small>${esc(fmtT(x.t))} · ${x.dir === "til" ? "du skrev" : "de skrev"}</small>${esc(x.emne)}</div>`).join("") || '<span class="muted">Ingen mails fundet</span>'}</div></div>
+      <div class="card"><h3>Åbne punkter (dine egne noter)</h3>${nts.map((n, i) => `<label class="chk"><input type="checkbox" data-act="note:${i}" ${n.done ? "checked" : ""}><span>${esc(n.t)}</span></label>`).join("")}
+      <form class="rowf" data-act="addnote" style="margin-top:8px"><input class="field" id="nt" aria-label="Nyt punkt" placeholder="Nyt punkt…"><button class="btn">Tilføj</button></form>
+      <div class="btns"><button class="btn ghost" data-act="srfind">Lad agenten finde åbne punkter (Credits)</button></div></div></div>
+      <div class="card"><h3>Svarkladde i din tone</h3><div class="rowf" style="align-items:center"><span class="muted">Tone</span><div class="seg">${[["short", "Som dig"], ["formal", "Formel"], ["warm", "Varm"]].map((x) => `<button class="${S.agentTone === x[0] ? "on" : ""}" data-act="tone:${x[0]}">${x[1]}</button>`).join("")}</div><span class="muted">Sprog</span><div class="seg">${[["da", "Dansk"], ["en", "English"], ["de", "Deutsch"]].map((x) => `<button class="${S.agentLang === x[0] ? "on" : ""}" data-act="lang:${x[0]}">${x[1]}</button>`).join("")}</div></div>
+      <div class="btns"><button class="btn ok" data-act="srdraft">Bed agenten skrive kladden (Credits)</button></div>
+      <div class="muted" style="margin-top:6px">Kladden lægges i Outlooks Kladder og vises under Godkend. Intet sendes, før du godkender.</div>
+      ${S.srResult ? `<div class="draft">${md(S.srResult)}</div>` : ""}</div>`;
+  }
+  const TONE = { short: "kort, direkte og i min egen tone (som mine sendte mails)", formal: "formel og høflig", warm: "varm og imødekommende" };
+  const LANG = { da: "dansk", en: "engelsk", de: "tysk" };
+  const agentTo = (text, opts) => ask(text, Object.assign({ stay: true }, opts || {}));
+  async function srDraft() {
+    const p = S.person; if (!p) return;
+    await ask("Skriv en svarkladde til den seneste mail fra " + L.clip(p.navn, 60) + " (" + p.adresse + "). Tone: " + TONE[S.agentTone] + ". Sprog: " + LANG[S.agentLang] + ". Marker [udfyld: …] hvor du mangler fakta. Gem kun som kladde. Send den IKKE.", { shown: "Skriv svarkladde til " + p.navn });
+  }
+  async function srFind() {
+    const p = S.person; if (!p) return;
+    await ask("Find åbne punkter i mine mails med " + L.clip(p.navn, 60) + " (" + p.adresse + "): hvad venter på mig, og hvad venter jeg på? Kort punktliste.", { shown: "Find åbne punkter med " + p.navn });
+  }
+
+  /* ---------- Godkend ---------- */
+  function renderAp() {
+    const o = S.ov || { kladdeliste: [] }, open = S.approvals.filter((a) => !a.done);
+    $("v-ap").innerHTML = `<div class="safe"><b>Du bestemmer.</b> <span>Intet bliver sendt, flyttet eller oprettet, før du klikker. Der findes ingen slet-knap.</span></div>
+      <div class="card"><h3>Venter på dit ok (fra agenten)</h3>${open.map((a) => `<div class="row" style="align-items:flex-start;flex-direction:column"><b>${esc(a.title)}</b>${a.lines.length ? `<div class="muted" style="white-space:pre-wrap">${esc(a.lines.join("\n"))}</div>` : ""}<div class="btns">${a.buttons.map((b, i) => `<button class="btn ${/godkend|ja|ok/i.test(b.title) ? "ok" : "ghost"}" data-act="apcard:${a.id}:${i}">${esc(b.title)}</button>`).join("")}</div></div>`).join("") || '<div class="muted">Ingen ventende kort. Når agenten beder om lov til at flytte eller sende, dukker de op her og i chatten.</div>'}</div>
+      <div class="card"><h3>Kladder i Outlook (${o.kladdeliste.length})</h3>${o.kladdeliste.map((d) => `<div class="row" style="align-items:flex-start;flex-direction:column"><div style="display:flex;justify-content:space-between;width:100%;gap:8px"><b>${esc(d.emne)}</b><em class="muted">${esc(fmtT(d.ændret))}</em></div><div class="muted">Til: ${esc(d.til || "(ingen modtager)")}</div><div class="draft" style="font-size:12px;max-height:90px;overflow:auto;margin:4px 0">${esc(d.udkast || "")}</div><div class="btns"><a class="btn ghost" href="${esc(d.link)}" target="_blank" rel="noopener">Åbn i Outlook og redigér</a><button class="btn ok" data-act="apsend:${esc(d.id)}">Send via agenten (du får et godkendelseskort)</button></div></div>`).join("") || '<div class="muted">Ingen kladder.</div>'}
+      <div class="muted" style="margin-top:6px">Dashboardet kan ikke sende selv. «Send via agenten» beder agentens send-flow om lov, og først når du trykker godkend på kortet, sendes mailen.</div></div>`;
+  }
+
+  /* ---------- Oprydning ---------- */
+  async function ensureFolders() { if (!S.folders) S.folders = await G.loadFolders(graph); return S.folders; }
+  async function renderClean() {
+    const v = $("v-clean"); v.innerHTML = '<div class="card muted">Finder forslag i dine 100 nyeste mails…</div>';
+    await ensureFolders(); if (!S.ov) return;
+    if (!S.piles) S.piles = L.proposePiles(S.ov.inbox, S.folders, allRules(), S.ov.cfgUsed || cfg).map((p) => Object.assign(p, { st: 0, skip: new Set() }));
+    const piles = S.piles, done = piles.filter((p) => p.st === 1).length, tot = piles.reduce((s, p) => s + (p.st === 1 ? p.moved || 0 : 0), 0);
+    const mode = cfg.directMove ? "Jeg flytter selv, når du godkender (gratis i Credits)." : "Når du godkender, beder jeg agenten flytte dem. Du får et godkendelseskort (bruger Credits).";
+    v.innerHTML = `<div class="card"><h3>Oprydningsforslag</h3><div class="brief" style="font-size:13px">${piles.reduce((s, p) => s + p.items.length, 0)} mails i ${piles.length} bunker. <b>Jeg flytter kun og sletter aldrig.</b> Mails fra VIP, med nøgleord, markeret eller vigtige ligger altid i fred. ${mode}</div><div class="bar" style="height:9px"><i style="width:${piles.length ? (done / piles.length) * 100 : 0}%"></i></div><div class="muted" style="margin-top:4px">${done} af ${piles.length} bunker udført · ${tot} mails flyttet</div></div>` +
+      (piles.map((p, i) => { const n = p.items.filter((x) => !p.skip.has(x.id)).length; return `<div class="card" style="${p.st ? "opacity:.75" : ""}"><div style="display:flex;justify-content:space-between;gap:8px"><div><b>${esc(p.name)}</b><div class="muted">${n} mails${p.total > p.items.length ? " (viser de første " + p.items.length + ")" : ""}</div></div><div class="cnt">${n}</div></div>
+        <details><summary class="muted" style="cursor:pointer">Gennemse mails</summary><div class="mails">${p.items.map((x) => `<label><input type="checkbox" data-act="pileitem:${i}:${esc(x.id)}" ${p.skip.has(x.id) ? "" : "checked"}><span>${esc(x.fra)}: ${esc(x.emne)}</span></label>`).join("")}</div></details>
+        <div class="rowf" style="align-items:center"><span>Flyttes til <b>«${esc(p.folderName)}»</b></span>${p.isNew ? '<span class="pill p-vi">NY MAPPE</span>' : ""}
+        ${p.st === 1 ? `<span class="pill p-ok">${p.agent ? "SENDT TIL AGENTEN" : "UDFØRT"}</span>${p.entry ? `<button class="btn ghost" data-act="pileundo:${i}">Fortryd</button>` : ""}` : `<button class="btn ok" data-act="pileok:${i}" ${n ? "" : "disabled"}>${p.isNew ? "Opret mappe og flyt" : "Godkend bunke"}</button>`}</div></div>`; }).join("") || '<div class="card muted">Ingen forslag lige nu. Din indbakke er ryddelig, eller reglerne under «Lærer» matcher ikke noget.</div>') +
+      (cfg.directMove ? "" : '<div class="muted">Tip: slå <code>directMove</code> til i config.js, hvis dashboardet selv må flytte (sparer Credits). Se guiden.</div>');
+  }
+  async function pileOk(i) {
+    const p = S.piles[i], items = p.items.filter((x) => !p.skip.has(x.id)); if (!items.length || p.st) return;
+    if (cfg.directMove) {
+      setState("thinking");
+      try {
+        let dest = p.folderId;
+        if (!dest) { const f = await G.createFolder(graph, p.folderName); dest = f.id; S.folders = null; await ensureFolders(); }
+        const moved = [];
+        for (const it of items) { const r = await G.moveMessage(graph, it.id, dest); moved.push({ newId: r.id, from: it.fromFolder }); }
+        const entry = { ts: Date.now(), pile: p.name, folder: p.folderName, moved };
+        ls.set("alma.journal", journal().concat([{ ts: entry.ts, pile: p.name, folder: p.folderName, n: moved.length }]).slice(-200));
+        p.st = 1; p.moved = moved.length; p.entry = entry; p.folderId = dest; p.isNew = false;
+        toast(moved.length + " mails flyttet til «" + p.folderName + "». Du kan fortryde.");
+      } catch (e) { showErr("Flytning stoppede: " + e.message); }
+      setState("idle"); await renderClean(); loadOv(); return;
+    }
+    p.st = 1; p.agent = true; p.moved = 0;
+    const ids = items.slice(0, 30).map((x) => x.id);
+    const prompt = "Flyt disse " + ids.length + " mails til mappen «" + p.folderName + "»" + (p.isNew ? " (mappen findes ikke endnu, opret den først)" : "") + ". Brug præcis disse mail-id'er, og rør ingen andre. Vis mig en godkendelse først. Slet aldrig noget.\nMail-id'er:\n" + ids.join("\n");
+    await ask(prompt, { shown: "Flyt " + ids.length + " mails til «" + p.folderName + "» (" + p.name + ")" });
+  }
+  async function pileUndo(i) {
+    const p = S.piles[i]; if (!p.entry) return;
+    setState("thinking");
+    try {
+      const inbox = await graph.get("/me/mailFolders/inbox?$select=id");
+      for (const m of p.entry.moved) await G.moveMessage(graph, m.newId, m.from || inbox.id);
+      p.st = 0; p.entry = null; S.piles = null; toast("Fortrudt. Mails er lagt tilbage."); await loadOv();
+    } catch (e) { showErr("Kunne ikke fortryde: " + e.message); }
+    setState("idle"); await renderClean();
+  }
+
+  /* ---------- Rapport ---------- */
+  const donut = (segs, tot) => { const C = 2 * Math.PI * 40; let off = 0; const arcs = segs.map((s) => { const l = (s[1] / (tot || 1)) * C, e = `<circle cx="60" cy="60" r="40" fill="none" stroke="${s[2]}" stroke-width="16" stroke-dasharray="${l} ${C - l}" stroke-dashoffset="${-off}" transform="rotate(-90 60 60)"/>`; off += l; return e; }).join("");
+    return `<div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap"><svg viewBox="0 0 120 120" width="130" height="130" role="img" aria-label="Fordeling af ${tot} mails"><circle cx="60" cy="60" r="40" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="16"/>${arcs}<text x="60" y="58" text-anchor="middle" fill="#eaf1ff" font-size="22" font-weight="200">${tot}</text><text x="60" y="73" text-anchor="middle" fill="#a3b6d8" font-size="8">mails</text></svg><div style="flex:1;min-width:150px">${segs.map((s) => `<div class="hb"><span style="display:flex;align-items:center;width:150px"><i class="dot" style="background:${s[2]};margin-right:6px"></i>${esc(s[0])}</span><em style="width:auto">${s[1]}</em></div>`).join("")}</div></div>`; };
+  const hoursSvg = (v) => { const mx = Math.max(...v, 1), pk = v.indexOf(Math.max(...v)); const bars = v.map((x, i) => { const h = (x / mx) * 80, xx = 8 + i * 14.2, y = 100 - h; return `<rect x="${xx}" y="${y}" width="11" height="${h}" rx="3" fill="${i === pk && x ? "#f472b6" : "#22d3ee"}" opacity="${i === pk && x ? 1 : .75}"/>${i % 3 === 0 ? `<text x="${xx + 5}" y="114" text-anchor="middle" fill="#a3b6d8" font-size="8">${String(i).padStart(2, "0")}</text>` : ""}`; }).join(""); return `<svg viewBox="0 0 350 122" width="100%" role="img" aria-label="Mails pr. time. Travlest kl. ${pk}"><line x1="6" y1="100" x2="346" y2="100" stroke="rgba(255,255,255,.2)"/>${bars}</svg>`; };
+  async function loadRep() {
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0); const y0 = new Date(d0 - 864e5);
+    await ensureFolders();
+    const [since, rep] = await Promise.all([S.since ? S.since : G.loadSince(graph, y0), S.report !== undefined ? S.report : G.findReport(graph, cfg.reportSubject)]);
+    S.since = since; S.report = rep; S.reportParsed = rep ? L.parseReport(rep.body && rep.body.content) : null;
+  }
+  async function renderRep() {
+    const v = $("v-rep"); v.innerHTML = '<div class="card muted">Henter tal fra din postkasse…</div>';
+    await loadRep();
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0); const y0 = new Date(d0 - 864e5);
+    const own = new Set(S.folders.filter((f) => /^(kladder|drafts|sendt post|sent items|sendte elementer|udbakke|outbox)$/i.test(f.displayName)).map((f) => f.id)); // egne mails er ikke 'modtaget'
+    const yest = S.since.filter((m) => !own.has(m.parentFolderId) && new Date(m.receivedDateTime) >= y0 && new Date(m.receivedDateTime) < d0);
+    const names = {}; S.folders.forEach((f) => (names[f.id] = f.path));
+    const inboxId = (S.folders.find((f) => f.displayName === "Indbakke" || f.displayName === "Inbox") || {}).id;
+    const where = L.byFolder(yest, names), inInbox = yest.filter((m) => m.parentFolderId === inboxId).length, unread = yest.filter((m) => !m.isRead && m.parentFolderId === inboxId).length;
+    const rp = S.reportParsed, jr = journal(), jt = jr.filter((j) => j.ts > Date.now() - 864e5 * 7).reduce((s, j) => s + (j.n || 0), 0);
+    const sum = rp && rp.resume ? rp.resume : "I går modtog du " + yest.length + " mails. " + (yest.length - inInbox) + " ligger nu i andre mapper, " + inInbox + " ligger stadig i indbakken, heraf " + unread + " ulæste. Jeg har aldrig slettet noget.";
+    S.repText = sum;
+    v.innerHTML = `<div class="card"><div style="display:flex;gap:10px;align-items:center"><div class="avb" data-s="44" style="width:44px;height:44px;border-radius:50%;overflow:hidden;flex:none"></div><div style="flex:1"><h3 style="margin:0"><span class="pn"></span>s dagsrapport</h3><small class="muted">${rp ? "Fra agentens rapport-mail " + esc(fmtT(S.report.receivedDateTime)) : "Beregnet direkte fra din postkasse (agentens rapport er ikke fundet endnu)"}</small></div></div>
+      <div class="brief" style="font-size:13px;margin-top:8px">${esc(sum)}</div>
+      <div class="btns"><button class="btn" data-act="speak:rep">Læs op<span class="wave" id="w2"><i></i><i></i><i></i><i></i><i></i></span></button></div></div>
+      <div class="kp"><div class="card"><b style="color:#22d3ee">${rp ? rp.gennemgaaet : yest.length}</b><small>${rp ? "gennemgået" : "modtaget i går"}</small></div><div class="card"><b style="color:#a78bfa">${rp ? Object.values(rp.flyttet).reduce((a, b) => a + b, 0) : yest.length - inInbox}</b><small>flyttet på plads</small></div><div class="card"><b style="color:#f472b6">${rp ? rp.kladder : S.ov.kladder}</b><small>kladder</small></div><div class="card"><b style="color:#34d399">${rp ? rp.sendt : "–"}</b><small>sendt efter dit ok</small></div><div class="card"><b style="color:#fbbf24">0</b><small>slettet</small></div></div>
+      <div class="cols"><div class="card"><h3>Hvor ligger gårsdagens mails nu</h3>${donut([["Stadig i indbakken", inInbox, "#94a3b8"], ["Flyttet til mapper", yest.length - inInbox, "#22d3ee"]], yest.length)}</div>
+      <div class="card"><h3>Hvilke mapper</h3>${where.slice(0, 8).map((m) => `<div class="hb"><span>${esc(m[0])}</span><div class="bar"><i style="width:${(m[1] / (where[0][1] || 1)) * 100}%"></i></div><em>${m[1]}</em></div>`).join("") || '<span class="muted">Ingen mails i går</span>'}</div></div>
+      ${rp ? `<div class="card"><h3>Agentens flytninger</h3>${Object.entries(rp.flyttet).map((m) => `<div class="hb"><span>${esc(m[0])}</span><div class="bar"><i style="width:${(m[1] / Math.max(...Object.values(rp.flyttet), 1)) * 100}%"></i></div><em>${m[1]}</em></div>`).join("")}</div>` : ""}
+      <div class="card"><h3>Mails pr. time (i går)</h3>${hoursSvg(L.hourHistogram(yest, y0, d0))}</div>
+      <div class="card"><h3>Flyttet af dashboardet de sidste 7 dage</h3><div class="muted">${jt ? jt + " mails i " + jr.length + " handlinger" : "Intet. " + (cfg.directMove ? "" : "Dashboardet flytter ikke selv; alt går via agenten.")}</div></div>`;
+  }
+
+  /* ---------- Lærer ---------- */
+  async function renderLearn() {
+    const v = $("v-learn"); v.innerHTML = '<div class="card muted">Henter dine sendte mails…</div>';
+    await ensureFolders();
+    if (!S.style) S.style = L.analyzeStyle(await G.loadSent(graph, 30));
+    const st = S.style, rules = allRules();
+    v.innerHTML = `<div class="card"><h3>Sådan skriver du, ifølge <span class="pn"></span></h3>${st.n ? [["Kort", st.kort], ["Direkte", st.direkte], ["Varm", st.varm], ["Formel", st.formel]].map((x) => `<div class="hb"><span>${x[0]}</span><div class="bar"><i style="width:${x[1]}%"></i></div><em>${x[1]}</em></div>`).join("") + `<div class="muted" style="margin-top:6px">Baseret på dine ${st.n} seneste sendte mails (gns. ${st.avgWords} ord). Hilsen: ${esc(st.hilsen || "–")} · afslutning: ${esc(st.afslutning || "–")}. Beregnet her i browseren, intet sendes videre.</div>` : '<div class="muted">Ingen sendte mails fundet.</div>'}</div>
+      <div class="card"><h3>Lær mig en oprydningsregel</h3><form class="rowf" data-act="addrule"><input class="field" id="rc" aria-label="Indeholder" placeholder="Afsender eller emne indeholder… (fx fragtfirma)" maxlength="60"><select class="field" id="rf" aria-label="Mappe">${(S.folders || []).filter((f) => !L.isDeletedName(f.displayName)).map((f) => `<option>${esc(f.path)}</option>`).join("")}</select><button class="btn">Lær</button></form><div class="muted" style="margin-top:6px">Reglen bruges i Oprydning. VIP, nøgleord, markerede og vigtige mails flyttes stadig aldrig.</div>
+      <div class="rowf" style="margin-top:8px"><input class="field" id="tn" aria-label="Fortæl agenten" placeholder="Eller fortæl agenten noget at huske (Credits)…"><button class="btn ghost" data-act="teach">Fortæl agenten</button></div></div>
+      <div class="card"><h3>Mine regler · ${rules.filter((r) => r.on).length} aktive</h3>${rules.map((r, i) => `<div class="tg"><div style="min-width:0"><div>${esc(r.name)} → <b>${esc(r.folder)}</b>${r.builtin ? "" : ' <span class="pill p-vi">DIN</span>'}</div></div><div style="display:flex;gap:6px;align-items:center"><button class="sw ${r.on ? "on" : ""}" role="switch" aria-checked="${!!r.on}" aria-label="Slå reglen til eller fra" data-act="rule:${esc(r.id)}:t"></button>${r.builtin ? "" : `<button class="mini" data-act="rule:${esc(r.id)}:d">Glem</button>`}</div></div>`).join("")}</div>
+      <div class="card"><h3>VIP og nøgleord (config.js)</h3><div class="muted">VIP: ${esc((cfg.vip || []).join(", "))}<br>Nøgleord: ${esc((cfg.keywords || []).join(", "))}</div></div>`;
+  }
+
+  /* ---------- Tale: browserens indbyggede Web Speech API (gratis, ingen betalte tjenester) ---------- */
+  const TTS = !!window.speechSynthesis && typeof window.SpeechSynthesisUtterance !== "undefined";
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const plain = (t) => String(t || "").replace(/🔈 Læs op/g, "").replace(/\s+/g, " ").trim();
+  function speak(text, waveId) {
+    if (!TTS) return toast("Din browser kan ikke læse op.");
+    speechSynthesis.cancel(); if (!text) return;
+    const u = new SpeechSynthesisUtterance(plain(text)); u.lang = "da-DK";
+    const voice = speechSynthesis.getVoices().find((x) => /^da/i.test(x.lang)); if (voice) u.voice = voice; else toast("Ingen dansk stemme fundet i denne browser. Læser op med standardstemmen.");
+    const w = $(waveId); u.onstart = () => { setState("speaking"); w && w.classList.add("on"); }; u.onend = u.onerror = () => { setState("idle"); w && w.classList.remove("on"); };
+    speechSynthesis.speak(u);
+  }
+  let rec = null, listening = false;
+  function mic() {
+    if (!SR) return;
+    if (listening && rec) { rec.stop(); return; }
+    rec = new SR(); rec.lang = "da-DK"; rec.interimResults = true; rec.continuous = false;
+    const q = $("q"), base = q.value ? q.value + " " : "";
+    rec.onstart = () => { listening = true; $("mic").classList.add("rec"); setState("listening"); };
+    rec.onresult = (e) => { let t = ""; for (const r of e.results) t += r[0].transcript; q.value = base + t; if (e.results[e.results.length - 1].isFinal) q.dataset.final = "1"; };
+    rec.onerror = (e) => toast(e.error === "not-allowed" || e.error === "service-not-allowed" ? "Mikrofonen er ikke tilladt her. Tillad den i browseren, eller skriv i stedet." : "Tale-input fejlede: " + e.error);
+    rec.onend = () => { listening = false; $("mic").classList.remove("rec"); setState("idle"); q.focus(); };
+    try { rec.start(); } catch (e) { toast("Kunne ikke starte mikrofonen: " + e.message); }
+  }
+  const autoRead = () => ls.get("alma.autoread", false);
+  function initSpeechUi() {
+    if (SR) $("mic").hidden = false;
+    if (TTS) { $("auto").hidden = false; const set = () => { $("auto").setAttribute("aria-pressed", autoRead()); $("auto").textContent = autoRead() ? "🔊" : "🔈"; }; set(); $("auto").dataset.set = ""; $("auto")._set = set; }
+    if (TTS && speechSynthesis.getVoices().length === 0 && speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", () => {});
+  }
+
+  /* ---------- Åben mail i Outlook ---------- */
+  function trackItem() {
+    const upd = () => {
+      S.openMail = null; S.openMailAddr = null;
+      try {
+        const it = Office.context.mailbox.item;
+        if (it && it.subject) {
+          const fr = it.from && (it.from.emailAddress || it.from.displayName);
+          S.openMail = "emne «" + L.clip(it.subject, 120) + "», fra " + L.clip(fr || "ukendt", 80);
+          S.openMailAddr = (it.from && it.from.emailAddress) || null;
+        }
+      } catch (e) { /* ikke i Outlook */ }
+      chips(); if (S.tab === "sr") { if (S.openMailAddr) S.personAddr = S.openMailAddr; renderSR().catch(() => {}); }
+    };
+    upd(); try { Office.context.mailbox.addHandlerAsync(Office.EventType.ItemChanged, upd); } catch (e) { /* */ }
+  }
+
+  /* ---------- Hændelser ---------- */
+  document.addEventListener("click", async (e) => {
+    const el = e.target.closest("[data-act]"); if (!el) return;
+    const act = el.dataset.act, [a, b, c] = act.split(":");
+    if (el.tagName === "FORM") return;
+    try {
+      if (a === "tab") return tab(b);
+      if (a === "signin") { $("lerr").textContent = ""; try { await AppAuth.signIn(); $("login").hidden = true; return start(); } catch (er) { $("lerr").textContent = er.message; return; } }
+      if (a === "refresh") { S.folders = S.piles = S.person = S.style = S.since = null; S.report = undefined; await loadOv(); return renderers[S.tab](); }
+      if (a === "ask") return ask(el._q);
+      if (a === "mic") return mic();
+      if (a === "auto") { ls.set("alma.autoread", !autoRead()); el._set(); if (!autoRead() && TTS) speechSynthesis.cancel(); return toast(autoRead() ? "Jeg læser svar op automatisk." : "Automatisk oplæsning slået fra."); }
+      if (a === "readmsg") { const b = el.closest(".b"); return speak(b.innerText.replace("🔈 Læs op", "")); }
+      if (a === "card") return cardAct(el._btn, el._entry);
+      if (a === "apcard") { const en = S.approvals.find((x) => x.id === b); if (!en || en.done) return; const btn = en.buttons[+c]; await tab("chat"); return cardAct(btn, en); }
+      if (a === "apsend") { const d = S.ov.kladdeliste.find((x) => x.id === b); if (!d) return; return ask("Send min kladde med emnet «" + L.clip(d.emne, 100) + "» (til " + L.clip(d.til, 100) + ") via dit send-flow. Spørg mig om godkendelse først, og send ikke noget andet.", { shown: "Send kladden «" + d.emne + "» via agenten" }); }
+      if (a === "srmail") { S.person = null; return openPerson(act.slice(7)); }
+      if (a === "tone") { S.agentTone = b; return renderSR(); }
+      if (a === "lang") { S.agentLang = b; return renderSR(); }
+      if (a === "srdraft") return srDraft();
+      if (a === "srfind") return srFind();
+      if (a === "agentbrief") return agentBrief();
+      if (a === "speak") return speak(b === "brief" ? L.briefText(S.ov, S.ov.navn) : S.repText || "", b === "brief" ? "w1" : "w2");
+      if (a === "note") { const all = notes(), arr = all[S.person.adresse] || []; arr[+b].done = el.checked; all[S.person.adresse] = arr; return ls.set("alma.notes", all); }
+      if (a === "pileitem") { const p = S.piles[+b], id = act.split(":").slice(2).join(":"); el.checked ? p.skip.delete(id) : p.skip.add(id); return; }
+      if (a === "pileok") return pileOk(+b);
+      if (a === "pileundo") return pileUndo(+b);
+      if (a === "rule") { if (c === "t") { const ur = userRules(), u = ur.find((r) => r.id === b); if (u) { u.on = u.on === false; ls.set("alma.rules", ur); } else { const off = ruleOff(); off[b] = !off[b]; ls.set("alma.ruleOff", off); } } if (c === "d") ls.set("alma.rules", userRules().filter((r) => r.id !== b)); S.piles = null; return renderLearn(); }
+      if (a === "teach") { const t = $("tn").value.trim(); if (!t) return; $("tn").value = ""; return ask("Husk dette om mig og min postkasse (gem det i din hukommelse, ændr ingen mails): " + L.clip(t, 300), { shown: "Husk: " + t }); }
+    } catch (er) { showErr(er.message); }
+  });
+  document.addEventListener("submit", async (e) => {
+    const f = e.target.closest("form[data-act]"), act = f && f.dataset.act; if (!f) return; e.preventDefault();
+    if (act === "srsearch") { const t = $("srq").value.trim().toLowerCase(); if (!t) return; let addr = t.includes("@") ? t : null; if (!addr && S.ov) { const hit = S.ov.inbox.find((m) => L.fromOf(m).name && L.fromOf(m).name.toLowerCase().includes(t)); addr = hit && L.fromOf(hit).address; } if (!addr) return toast("Fandt ingen i indbakken med det navn. Skriv e-mailadressen."); S.person = null; return openPerson(addr); }
+    if (act === "addnote") { const t = $("nt").value.trim(); if (!t) return; const all = notes(); (all[S.person.adresse] = all[S.person.adresse] || []).push({ t: t.slice(0, 200), done: false }); ls.set("alma.notes", all); return renderSR(); }
+    if (act === "addrule") { const c = $("rc").value.trim(), fo = $("rf").value; if (!c || !fo) return; ls.set("alma.rules", userRules().concat([{ id: "u" + Date.now(), name: c, contains: c, folder: fo, on: true }])); S.piles = null; toast("Regel lært: «" + c + "» → " + fo); return renderLearn(); }
+  });
+  $("in").onsubmit = (e) => { e.preventDefault(); const t = $("q").value; $("q").value = ""; ask(t); };
+  $("q").addEventListener("focus", () => setState("listening")); $("q").addEventListener("blur", () => { if (!S.busy) setState("idle"); });
+
+  /* ---------- Start ---------- */
+  function loadOffice() {
+    return new Promise((res) => {
+      if (window.Office && Office.onReady) return res(true);
+      const s = document.createElement("script"); s.src = "https://appsforoffice.microsoft.com/lib/1/hosted/office.js"; s.onload = () => res(true); s.onerror = () => res(false); document.head.appendChild(s);
+      setTimeout(() => res(false), 3000);
+    });
+  }
+  async function detectOutlook() {
+    if (!(await loadOffice())) return false;
+    const info = await Promise.race([Office.onReady(), new Promise((r) => setTimeout(() => r(null), 1500))]).catch(() => null);
+    return !!(info && info.host === Office.HostType.Outlook);
+  }
+  async function start() {
+    if (DEMO) {
+      S.mock = Mock.create({ agentDelay: qs.get("fast") ? 0 : 350 });
+      graph = G.createGraph({ getToken: async () => "demo", fetchImpl: S.mock.fetchImpl, allowMove: !!cfg.directMove }); agent = S.mock.agent;
+      $("demo").hidden = false;
+    } else {
+      if (!graph) {
+        if (/^INDSÆT/.test(cfg.clientId || "INDSÆT")) { showErr("config.js mangler clientId/tenant (guiden, trin 3). Du kan prøve demoen: ?demo=1"); $("login").hidden = false; $("signin").disabled = true; return; }
+        try { await AppAuth.init(S.inOutlook); } catch (e) { showErr("Login fejlede: " + e.message); return; }
+        graph = G.createGraph({ getToken: () => AppAuth.token(AppAuth.graphScopes()), allowMove: !!cfg.directMove });
+        agent = AgentLib.createAgent({ getToken: (sc) => AppAuth.token(sc), cfg });
+      }
+      if (!AppAuth.signedIn) { $("login").hidden = false; return; }
+    }
+    await graph.init();
+    chips(); await loadOv(); S.inOutlook ? trackItem() : 0;
+    if (S.tab !== "chat") renderers[S.tab]();
+    addMsg("bot", md("Hej, jeg er **" + esc(PN()) + "**. " + (S.ov ? esc(S.ov.haster.length ? S.ov.haster.length + " ting kræver dig. Se Briefing, eller spørg mig." : "Intet haster lige nu.") : "") + "\nJeg bruger kun Credits, når du beder agenten om noget. Overblikket her kommer direkte fra din postkasse."));
+    setState("idle");
+  }
+  (async function main() {
+    initSpeechUi();
+    applyPersona();
+    if (!DEMO || qs.get("outlook") === "1") { S.inOutlook = await detectOutlook(); document.body.classList.toggle("outlook", S.inOutlook); }
+    if (!DEMO && S.inOutlook && Office.context && Office.context.mailbox) { /* panel */ }
+    if ("serviceWorker" in navigator && !S.inOutlook && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+    await start();
+    window.__alma = { S, tab, ask, get graph() { return graph; }, get agent() { return agent; }, cfg };
+  })();
+})();

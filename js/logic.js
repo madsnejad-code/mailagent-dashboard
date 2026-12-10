@@ -1,0 +1,150 @@
+/* Ren logik (ingen DOM, ingen netværk): scoring, oprydningsforslag, stilanalyse, rapport, briefing-tekst.
+ * Bruges både i browseren (window.Logic) og i testene (require). */
+(function (root, factory) {
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.Logic = factory();
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  const lc = (s) => String(s == null ? "" : s).toLowerCase();
+  const fromOf = (m) => (m && m.from && m.from.emailAddress) || {};
+  const fromStr = (m) => lc(fromOf(m).name + " " + fromOf(m).address);
+
+  /* ---------- Hvad kræver ejeren? ---------- */
+  // Returnerer {s, why[], hard}. 'hard' = grunde der gør, at en mail ALDRIG foreslås flyttet.
+  function scoreMail(m, cfg, now) {
+    cfg = cfg || {}; now = now || Date.now();
+    const vips = (cfg.vip || []).map(lc), kws = (cfg.keywords || []).map(lc);
+    const w = fromStr(m), t = lc(m.subject);
+    let s = 0; const why = []; let hard = false;
+    if (vips.some((v) => v && w.includes(v))) { s += 4; why.push("VIP"); hard = true; }
+    if (kws.some((k) => k && t.includes(k))) { s += 3; why.push("nøgleord"); hard = true; }
+    if (m.importance === "high") { s += 3; why.push("vigtig"); hard = true; }
+    if (m.flag && m.flag.flagStatus === "flagged") { s += 2; why.push("markeret"); hard = true; }
+    const noise = /no-?reply|nyhedsbrev|newsletter|mailchimp|notification/.test(w);
+    if (!m.isRead && !noise && (now - new Date(m.receivedDateTime)) / 36e5 > 48) { s += 2; why.push("ligger >48 t"); }
+    return { s, why, hard };
+  }
+
+  function urgent(msgs, cfg, n, now) {
+    return (msgs || []).filter((m) => !m.isRead)
+      .map((m) => Object.assign({ m }, scoreMail(m, cfg, now))).filter((o) => o.s > 0)
+      .sort((a, b) => b.s - a.s || new Date(b.m.receivedDateTime) - new Date(a.m.receivedDateTime)).slice(0, n || 6);
+  }
+
+  /* ---------- Mapper ---------- */
+  // folders: flad liste [{id, displayName, path, ...}]
+  function findFolder(folders, name) {
+    const n = lc(name).trim(); if (!n) return null;
+    return (folders || []).find((f) => lc(f.path) === n) || (folders || []).find((f) => lc(f.displayName) === n) || null;
+  }
+  const DELETED_RE = /^(slettet post|slettede elementer|deleted items|papirkurv|trash|recoverable items|elementer der kan gendannes)$/i;
+  const isDeletedName = (name) => DELETED_RE.test(String(name || "").trim());
+
+  /* ---------- Regler -> bunker ---------- */
+  function ruleMatches(rule, m) {
+    const f = fromStr(m), t = lc(m.subject);
+    if (rule.contains) { const c = lc(rule.contains); return !!c && (f.includes(c) || t.includes(c)); }
+    const mt = rule.match || {};
+    return (mt.from || []).some((x) => f.includes(lc(x))) || (mt.subject || []).some((x) => t.includes(lc(x)));
+  }
+
+  // Bunker er forslag. Intet flyttes her. Mails med 'hard'-grund (VIP, nøgleord, vigtig, markeret) udelades altid.
+  function proposePiles(msgs, folders, rules, cfg, opts) {
+    opts = opts || {}; const now = opts.now || Date.now(), max = opts.maxPerPile || 60;
+    const piles = new Map(), used = new Set();
+    for (const rule of (rules || []).filter((r) => r.on !== false)) {
+      for (const m of msgs || []) {
+        if (used.has(m.id) || !ruleMatches(rule, m)) continue;
+        if (scoreMail(m, cfg, now).hard) continue;
+        if (isDeletedName(rule.folder)) continue;
+        const key = rule.id;
+        if (!piles.has(key)) {
+          const f = findFolder(folders, rule.folder);
+          piles.set(key, { key, name: rule.name || rule.folder, folderName: rule.folder, folderId: f ? f.id : null, isNew: !f, items: [], total: 0 });
+        }
+        const p = piles.get(key); p.total++;
+        if (p.items.length < max) { p.items.push({ id: m.id, fra: fromOf(m).name || fromOf(m).address, emne: m.subject, modtaget: m.receivedDateTime, fromFolder: m.parentFolderId }); used.add(m.id); }
+      }
+    }
+    return [...piles.values()].filter((p) => p.items.length);
+  }
+
+  /* ---------- Statistik ---------- */
+  function hourHistogram(msgs, dayStart, dayEnd) {
+    const h = new Array(24).fill(0);
+    for (const m of msgs || []) { const d = new Date(m.receivedDateTime); if (d >= dayStart && d < dayEnd) h[d.getHours()]++; }
+    return h;
+  }
+  function byFolder(msgs, folderNameById) {
+    const c = {};
+    for (const m of msgs || []) { const n = (folderNameById && folderNameById[m.parentFolderId]) || "Andet"; c[n] = (c[n] || 0) + 1; }
+    return Object.entries(c).sort((a, b) => b[1] - a[1]);
+  }
+
+  /* ---------- Stilanalyse af sendte mails (Lærer) ---------- */
+  const SIGNOFF_RE = /^(mvh|m\.v\.h|med venlig hilsen|venlig hilsen|hilsen|bedste hilsen|best regards|kind regards|regards|mit freundlichen gr)/i;
+  function analyzeStyle(sent) {
+    const bodies = (sent || []).map((m) => String((m.body && m.body.content) || m.bodyPreview || "")).filter((t) => t.trim());
+    const n = bodies.length; if (!n) return { n: 0 };
+    let words = 0, short = 0, warm = 0, formal = 0, direct = 0; const sign = {}, greet = {};
+    for (const raw of bodies) {
+      const txt = raw.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ");
+      const lines = txt.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+      const own = []; for (const l of lines) { if (/^(fra|from|sendt|sent):/i.test(l) || /^-{3,}|^_{5,}/.test(l)) break; own.push(l); }
+      const w = own.join(" ").split(/\s+/).filter(Boolean).length; words += w;
+      if (w < 60) short++;
+      const joined = lc(own.join(" "));
+      if (/\b(tak|gerne|glad|dejligt|hyggelig)/.test(joined)) warm++;
+      if (/(kære|med venlig hilsen|venligst|hermed)/.test(joined)) formal++;
+      const first = lc(own[0] || "");
+      if (!/^(kære|goddag|god dag|hej)\b/.test(first) || w < 40) direct++;
+      const so = own.find((l) => SIGNOFF_RE.test(l)); if (so) { const k = so.replace(/[,.!]+$/, ""); sign[k] = (sign[k] || 0) + 1; }
+      const g = (own[0] || "").match(/^(hej|goddag|kære|hi|dear)\b/i); if (g) { const k = g[1][0].toUpperCase() + g[1].slice(1).toLowerCase(); greet[k] = (greet[k] || 0) + 1; }
+    }
+    const pct = (x) => Math.round((x / n) * 100), top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1])[0];
+    return { n, avgWords: Math.round(words / n), kort: pct(short), direkte: pct(direct), varm: pct(warm), formel: pct(formal), afslutning: top(sign) ? top(sign)[0] : null, hilsen: top(greet) ? top(greet)[0] : null };
+  }
+
+  /* ---------- Agentens dagsrapport (mail fra agenten) ---------- */
+  // Kontrakt: agenten lægger en JSON-blok i mailen, enten som <script type="application/json" id="alma-report">…</script>,
+  // som <pre id="alma-report">…</pre>, som <!--ALMA-REPORT {…} --> eller som ```json … ``` efter ALMA-REPORT.
+  function parseReport(content) {
+    const s = String(content || ""); let j = null;
+    let m = s.match(/<(?:script|pre)[^>]*id=["']alma-report["'][^>]*>([\s\S]*?)<\/(?:script|pre)>/i); if (m) j = m[1];
+    if (!j) { m = s.match(/<!--\s*ALMA-REPORT\s*([\s\S]*?)-->/i); if (m) j = m[1]; }
+    if (!j) { m = s.match(/ALMA-REPORT[\s\S]*?```(?:json)?\s*([\s\S]*?)```/i); if (m) j = m[1]; }
+    if (!j) return null;
+    try {
+      j = j.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+      const o = JSON.parse(j); if (!o || typeof o !== "object") return null;
+      const num = (x) => (Number.isFinite(+x) ? +x : 0);
+      const moved = {}; for (const [k, v] of Object.entries(o.flyttet || o.moved || {})) moved[String(k)] = num(v);
+      return {
+        dato: String(o.dato || o.date || ""), gennemgaaet: num(o.gennemgaaet != null ? o.gennemgaaet : o.reviewed), flyttet: moved,
+        kladder: num(o.kladder != null ? o.kladder : o.drafts), sendt: num(o.sendt != null ? o.sendt : o.sent), slettet: 0, // slettet er ALTID 0 i visningen
+        resume: String(o.resume || o.summary || ""),
+      };
+    } catch (e) { return null; }
+  }
+
+  /* ---------- Lokal briefing (gratis, ingen agent) ---------- */
+  function briefText(o, navn) {
+    const p = [];
+    const h = new Date().getHours();
+    p.push((h < 10 ? "Godmorgen" : h < 18 ? "Goddag" : "Godaften") + ", " + navn + ".");
+    if (o.haster.length) {
+      p.push("Du har " + o.haster.length + (o.haster.length === 1 ? " mail" : " mails") + ", der kræver dig. Øverst: " +
+        o.haster.slice(0, 3).map((x) => "«" + x.emne + "» fra " + x.fra).join("; ") + ".");
+    } else p.push("Intet i indbakken peger på, at noget haster.");
+    p.push("Der er " + o.ulaeste + " ulæste i indbakken, og " + o.i_dag + " er kommet i dag.");
+    if (o.moeder.length) p.push("I kalenderen har du " + o.moeder.length + (o.moeder.length === 1 ? " møde" : " møder") + " i dag, første kl. " + o.moeder[0].start + ": " + o.moeder[0].emne + ".");
+    else p.push("Ingen møder i dag.");
+    if (o.kladder) p.push(o.kladder + (o.kladder === 1 ? " kladde venter" : " kladder venter") + " på dit ok under Godkend.");
+    return p.join(" ");
+  }
+
+  const clip = (s, n) => { s = String(s == null ? "" : s).replace(/[\r\n\u0000-\u001f]+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+
+  return { scoreMail, urgent, findFolder, isDeletedName, ruleMatches, proposePiles, hourHistogram, byFolder, analyzeStyle, parseReport, briefText, clip, fromOf };
+});

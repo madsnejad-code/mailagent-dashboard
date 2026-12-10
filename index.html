@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="da"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://appsforoffice.microsoft.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://graph.microsoft.com https://login.microsoftonline.com https://*.powerplatform.com https://*.api.powerplatform.com https://appsforoffice.microsoft.com; object-src 'none'; base-uri 'self'; form-action 'self'">
+<title>Mailagent · Spa Kompagniet</title>
+<link rel="stylesheet" href="style.css">
+<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#060a1c">
+<link rel="icon" href="icons/icon-32.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
+<script src="vendor/msal-browser.min.js"></script>
+<script src="vendor/copilot-client.min.js"></script>
+<script src="config.js"></script>
+<script src="js/logic.js"></script><script src="js/graph.js"></script><script src="js/cards.js"></script>
+<script src="js/auth.js"></script><script src="js/agent.js"></script><script src="js/mock.js"></script>
+</head><body>
+<div id="login" class="overlay" hidden><div class="box"><h2>Spa Kompagniet<br><span class="pn">Mailagent</span></h2><p>Log ind med din arbejdskonto. Jeg læser din mail og kalender med dine egne rettigheder.</p><button class="btn big" data-act="signin" id="signin">Log ind med Microsoft</button><p id="lerr" class="err"></p><p><a href="?demo=1" class="lnk">Prøv demo uden login</a></p></div></div>
+<div id="demo" class="demo" hidden><b>DEMO</b> Fiktive data, ingen rigtig postkasse. <a href="./" class="lnk">Afslut demo</a></div>
+<main id="app">
+<section class="hero">
+  <div class="avwrap" id="avw"><div id="av3d" aria-label="Agent" role="img"></div></div>
+  <div class="hinfo">
+    <small>Spa Kompagniet · Mailassistent</small>
+    <div class="nmx"><b class="pn">Mailagent</b></div>
+    <div class="hrow"><span class="st"><i></i><span id="stt">Klar</span></span><button class="mini" data-act="refresh" title="Hent igen fra Outlook" id="refbtn">⟳ Opdater</button></div>
+    <p id="greet">Henter din indbakke…</p>
+  </div>
+</section>
+<section class="kpis" id="kpis"></section>
+<nav class="tabs" id="tabs" role="tablist">
+  <button class="on" data-act="tab:chat">Chat</button><button data-act="tab:brief">Briefing</button><button data-act="tab:sr">Situationsrum</button><button data-act="tab:ap">Godkend<span class="bd" id="apb" hidden>0</span></button><button data-act="tab:clean">Oprydning</button><button data-act="tab:rep">Rapport</button><button data-act="tab:learn">Lærer</button>
+</nav>
+<div id="err" class="err" role="alert"></div>
+<div class="pb" id="pb">
+  <div class="pv on" id="v-chat">
+    <div class="safe"><b>Sikkerhed:</b> <span>Jeg læser, skriver kladder, flytter og opretter mapper. Jeg sletter aldrig og sender aldrig uden dit klik.</span></div>
+    <div class="chat" id="chat"></div>
+    <div class="sug" id="sug"></div>
+  </div>
+  <div class="pv" id="v-brief"></div><div class="pv" id="v-sr"></div><div class="pv" id="v-ap"></div>
+  <div class="pv" id="v-clean"></div><div class="pv" id="v-rep"></div><div class="pv" id="v-learn"></div>
+</div>
+<form class="in" id="in" autocomplete="off"><button type="button" class="btn ghost" id="mic" data-act="mic" title="Tal til agenten (browserens indbyggede tale-til-tekst)" aria-label="Tal til agenten" hidden>🎤</button><input id="q" aria-label="Skriv til agenten" placeholder="Skriv eller tal: «hvad haster?», «svar til Hansen»"><button type="button" class="btn ghost" id="auto" data-act="auto" title="Læs agentens svar op automatisk" aria-pressed="false" hidden>🔈</button><button class="btn" id="go">Send</button></form>
+<div class="foot" id="foot"></div>
+</main>
+<div id="toast" class="toast hidden" role="status"></div>
+<script src="js/app.js"></script>
+</body></html>
