@@ -252,6 +252,29 @@
         <div class="rowf" style="align-items:center"><span>Flyttes til <b>«${esc(p.folderName)}»</b></span>${p.isNew ? '<span class="pill p-vi">NY MAPPE</span>' : ""}
         ${p.st === 1 ? `<span class="pill p-ok">${p.agent ? "SENDT TIL AGENTEN" : "UDFØRT"}</span>${p.entry ? `<button class="btn ghost" data-act="pileundo:${i}">Fortryd</button>` : ""}` : `<button class="btn ok" data-act="pileok:${i}" ${n ? "" : "disabled"}>${p.isNew ? "Opret mappe og flyt" : "Godkend bunke"}</button>`}</div></div>`; }).join("") || '<div class="card muted">Ingen forslag lige nu. Din indbakke er ryddelig, eller reglerne under «Lærer» matcher ikke noget.</div>') +
       (cfg.directMove ? "" : '');
+    const mails = (S.ov.inbox || []).slice(0, 25);
+    v.insertAdjacentHTML("beforeend", `<div class="card"><h3>Flyt selv</h3><div class="muted">Vælg mails, og skriv en eksisterende mappe eller et nyt navn. Findes mappen ikke, opretter jeg den. Jeg sletter aldrig.</div>
+      <form data-act="manmove"><div class="mails">${mails.map((m) => `<label><input type="checkbox" name="mm" value="${esc(m.id)}"><span>${esc(L.fromOf(m))}: ${esc(L.clip(m.subject, 70))}</span></label>`).join("") || '<span class="muted">Ingen mails i indbakken.</span>'}</div>
+      <div class="rowf" style="margin-top:8px"><input class="field" id="mmf" list="mmfl" aria-label="Mappenavn" placeholder="Mappenavn (vælg eller skriv nyt)" autocomplete="off"><datalist id="mmfl">${(S.folders || []).map((f) => `<option value="${esc(f.path || f.displayName)}">`).join("")}</datalist><button class="btn ok">Flyt valgte</button></div></form></div>`);
+  }
+  async function manMove(form) {
+    const ids = [...form.querySelectorAll('input[name="mm"]:checked')].map((x) => x.value), name = $("mmf").value.trim();
+    if (!ids.length) return toast("Vælg mindst én mail.");
+    if (!name) return toast("Skriv eller vælg en mappe.");
+    if (L.isDeletedName(name)) return toast("Jeg flytter aldrig til Slettet post.");
+    if (!cfg.directMove) return toast("Direkte flytning er ikke slået til.");
+    setState("thinking");
+    try {
+      await ensureFolders();
+      const lc = name.toLowerCase(); let f = S.folders.find((x) => (x.path || "").toLowerCase() === lc) || S.folders.find((x) => (x.displayName || "").toLowerCase() === lc), dest = f && f.id, isNew = !dest;
+      if (!dest) { const c = await G.createFolder(graph, name); dest = c.id; S.folders = null; await ensureFolders(); }
+      const moved = [];
+      for (const id of ids) { const r = await G.moveMessage(graph, id, dest); moved.push({ newId: r.id }); }
+      ls.set("alma.journal", journal().concat([{ ts: Date.now(), pile: "Flyttet manuelt", folder: name, n: moved.length }]).slice(-200));
+      toast(moved.length + " mail" + (moved.length === 1 ? "" : "s") + " flyttet til «" + name + "»" + (isNew ? " (ny mappe oprettet)." : "."));
+      S.piles = null; await loadOv(); await renderClean();
+    } catch (e) { showErr("Flytning stoppede: " + e.message); }
+    setState("idle");
   }
   async function pileOk(i) {
     const p = S.piles[i], items = p.items.filter((x) => !p.skip.has(x.id)); if (!items.length || p.st) return;
