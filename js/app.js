@@ -281,13 +281,37 @@
   const TTS = !!window.speechSynthesis && typeof window.SpeechSynthesisUtterance !== "undefined";
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const plain = (t) => String(t || "").replace(/🔈 Læs op/g, "").replace(/\s+/g, " ").trim();
+  let voiceWarned = false;
+  const getVoices = () => (TTS ? speechSynthesis.getVoices() : []);
+  const voicePref = () => ls.get("alma.voice", "");
+  const voiceRate = () => Math.min(1.3, Math.max(0.7, +ls.get("alma.rate", 0.95) || 0.95));
   function speak(text, waveId) {
     if (!TTS) return toast("Din browser kan ikke læse op.");
     speechSynthesis.cancel(); if (!text) return;
-    const u = new SpeechSynthesisUtterance(plain(text)); u.lang = "da-DK";
-    const voice = speechSynthesis.getVoices().find((x) => /^da/i.test(x.lang)); if (voice) u.voice = voice; else toast("Ingen dansk stemme fundet i denne browser. Læser op med standardstemmen.");
+    const u = new SpeechSynthesisUtterance(plain(text)); u.lang = "da-DK"; u.rate = voiceRate();
+    const voice = L.pickVoice(getVoices(), voicePref());
+    if (voice) { u.voice = voice; u.lang = voice.lang || "da-DK"; }
+    else if (!voiceWarned) { voiceWarned = true; toast("Ingen dansk stemme fundet. Prøv Microsoft Edge, som har gratis, naturlige danske stemmer."); }
     const w = $(waveId); u.onstart = () => { setState("speaking"); w && w.classList.add("on"); }; u.onend = u.onerror = () => { setState("idle"); w && w.classList.remove("on"); };
     speechSynthesis.speak(u);
+  }
+  function fillVoiceUi() {
+    const sel = $("vsel"); if (!sel) return;
+    const dk = L.danishVoices(getVoices()), cur = L.pickVoice(getVoices(), voicePref());
+    sel.innerHTML = "";
+    const a = document.createElement("option"); a.value = ""; a.textContent = "Automatisk (bedste danske stemme)" + (!voicePref() && cur ? ": " + cur.name : ""); sel.appendChild(a);
+    for (const v of dk) { const o = document.createElement("option"); o.value = v.name; o.textContent = v.name; sel.appendChild(o); }
+    sel.value = voicePref() && dk.some((v) => v.name === voicePref()) ? voicePref() : "";
+    $("vnone").hidden = dk.length > 0;
+    $("vrate").value = voiceRate();
+  }
+  function initVoicePanel() {
+    $("vsel").addEventListener("change", (e) => { ls.set("alma.voice", e.target.value); fillVoiceUi(); });
+    $("vrate").addEventListener("input", (e) => ls.set("alma.rate", +e.target.value));
+    $("vtest").addEventListener("click", () => speak("Hej, jeg er din mailagent. Sådan lyder jeg. Du har tre mails, der kræver dig i dag."));
+    $("vclose").addEventListener("click", () => { $("vpanel").hidden = true; });
+    fillVoiceUi();
+    if (speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", fillVoiceUi);
   }
   let rec = null, listening = false;
   function mic() {
@@ -304,8 +328,7 @@
   const autoRead = () => ls.get("alma.autoread", false);
   function initSpeechUi() {
     if (SR) $("mic").hidden = false;
-    if (TTS) { $("auto").hidden = false; const set = () => { $("auto").setAttribute("aria-pressed", autoRead()); $("auto").textContent = autoRead() ? "🔊" : "🔈"; }; set(); $("auto").dataset.set = ""; $("auto")._set = set; }
-    if (TTS && speechSynthesis.getVoices().length === 0 && speechSynthesis.addEventListener) speechSynthesis.addEventListener("voiceschanged", () => {});
+    if (TTS) { $("vbtn").hidden = false; initVoicePanel(); $("auto").hidden = false; const set = () => { $("auto").setAttribute("aria-pressed", autoRead()); $("auto").textContent = autoRead() ? "🔊" : "🔈"; }; set(); $("auto").dataset.set = ""; $("auto")._set = set; }
   }
 
   /* ---------- Åben mail i Outlook ---------- */
@@ -336,6 +359,7 @@
       if (a === "refresh") { S.folders = S.piles = S.person = S.style = S.since = null; S.report = undefined; await loadOv(); return renderers[S.tab](); }
       if (a === "ask") return ask(el._q);
       if (a === "mic") return mic();
+      if (a === "voice") { $("vpanel").hidden = !$("vpanel").hidden; if (!$("vpanel").hidden) fillVoiceUi(); return; }
       if (a === "auto") { ls.set("alma.autoread", !autoRead()); el._set(); if (!autoRead() && TTS) speechSynthesis.cancel(); return toast(autoRead() ? "Jeg læser svar op automatisk." : "Automatisk oplæsning slået fra."); }
       if (a === "readmsg") { const b = el.closest(".b"); return speak(b.innerText.replace("🔈 Læs op", "")); }
       if (a === "card") return cardAct(el._btn, el._entry);

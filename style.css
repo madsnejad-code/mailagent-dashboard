@@ -149,3 +149,12 @@ body.outlook .hero{padding:6px 10px 0}
 #mic.rec{background:rgba(248,113,113,.3);border-color:#f87171;animation:pulse 1s infinite}
 .mini.rd{margin-top:6px;display:inline-block}
 .in #mic,.in #auto{padding:7px 10px;font-size:15px}
+
+.in #vbtn{padding:7px 10px;font-size:15px}
+.vpanel{flex:none;margin:0 12px 6px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:rgba(15,23,42,.96);color:#fff;font-size:13px;display:flex;flex-direction:column;gap:8px;position:relative;z-index:3}
+.vpanel[hidden]{display:none}
+.vpanel label{display:flex;flex-direction:column;gap:4px;color:#cbd5e1}
+.vpanel select{background:rgba(255,255,255,.08);color:#fff;border:1px solid var(--line);border-radius:8px;padding:7px}
+.vpanel select option{color:#000}
+.vhint{margin:0;color:#fbbf24;font-size:12px}
+.vrow{display:flex;gap:6px}

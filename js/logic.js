@@ -146,5 +146,29 @@
 
   const clip = (s, n) => { s = String(s == null ? "" : s).replace(/[\r\n\u0000-\u001f]+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
 
-  return { scoreMail, urgent, findFolder, isDeletedName, ruleMatches, proposePiles, hourHistogram, byFolder, analyzeStyle, parseReport, briefText, clip, fromOf };
+  /* ---------- Oplæsning: vælg bedste danske stemme (gratis, browserens egne stemmer) ---------- */
+  // Naturlige/neurale stemmer (fx Edge "Microsoft Christel Online (Natural)") scorer højest, så de vælges automatisk.
+  function voiceScore(v) {
+    const n = lc(v.name), l = lc(v.lang).replace("_", "-");
+    if (!/^da(-|$)/.test(l) && !/danish|dansk/.test(n)) return -1;
+    let s = 10;
+    if (/natural|neural/.test(n)) s += 100;
+    if (/online/.test(n)) s += 40;
+    if (/christel|jeppe/.test(n)) s += 20;
+    if (/google/.test(n)) s += 30;
+    if (/microsoft/.test(n) && /online|natural/.test(n)) s += 10;
+    if (/espeak|compact/.test(n)) s -= 8;
+    if (v.localService === false) s += 5;
+    return s;
+  }
+  function pickVoice(voices, prefName) {
+    voices = voices || [];
+    if (prefName) { const f = voices.find((v) => v.name === prefName); if (f) return f; }
+    let best = null, bs = 0;
+    for (const v of voices) { const s = voiceScore(v); if (s > bs) { best = v; bs = s; } }
+    return best;
+  }
+  function danishVoices(voices) { return (voices || []).filter((v) => voiceScore(v) >= 0).sort((a, b) => voiceScore(b) - voiceScore(a)); }
+
+  return { pickVoice, danishVoices, voiceScore, scoreMail, urgent, findFolder, isDeletedName, ruleMatches, proposePiles, hourHistogram, byFolder, analyzeStyle, parseReport, briefText, clip, fromOf };
 });
