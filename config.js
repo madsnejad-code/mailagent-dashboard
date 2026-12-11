@@ -14,6 +14,7 @@ window.APP_CONFIG = {
   directMove: true,
   agentName: "Saga",                   // navnet i toppen af panelet (frit, fx "Min mailagent")
   reportSubject: "[Alma-rapport]",          // agentens dagsrapport-mail (se GUIDE, bilag B)
+  ownDomains: ["spakompagniet.dk"], // kollegers mails sorteres aldrig efter firmadomæne
   vip: ["morten", "tina", "revisor", "bank"],
   keywords: ["reklamation", "haster", "faktura", "forsinket", "klage", "tilbud", "levering", "service"],
   // Valgfrit: egne VIP/nøgleord pr. person (nøgle = brugerens e-mail med små bogstaver). Overskriver listerne ovenfor.

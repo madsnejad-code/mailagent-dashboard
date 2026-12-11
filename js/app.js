@@ -263,7 +263,7 @@
       const rp = L.proposePiles(S.ov.inbox, S.folders, allRules(), S.ov.cfgUsed || cfg), used = new Set();
       rp.forEach((p) => p.items.forEach((x) => used.add(x.id)));
       let hp = [];
-      try { if (!S.habits) S.habits = await G.loadHabits(graph, S.folders); hp = L.habitPiles(S.ov.inbox, S.habits, S.folders, S.ov.cfgUsed || cfg, { used }); } catch (e) { hp = []; }
+      try { if (!S.habits) S.habits = await G.loadHabits(graph, S.folders); hp = L.habitPiles(S.ov.inbox, S.habits, S.folders, Object.assign({}, S.ov.cfgUsed || cfg, { ownDomains: cfg.ownDomains || [] }), { used }); } catch (e) { hp = []; }
       S.piles = rp.concat(hp).map((p) => Object.assign(p, { st: 0, skip: new Set() }));
     }
     const piles = S.piles, done = piles.filter((p) => p.st === 1).length, tot = piles.reduce((s, p) => s + (p.st === 1 ? p.moved || 0 : 0), 0);

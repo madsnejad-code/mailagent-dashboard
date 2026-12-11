@@ -93,7 +93,8 @@
     for (const m of msgs || []) {
       if (used.has(m.id) || scoreMail(m, cfg, now).hard) continue;
       const addr = String(fromOf(m).address || "").toLowerCase(), dom = domainOf(addr);
-      const hit = bestFolder(habits.byAddr[addr], 2, 0.6) || (dom && !GENERIC_DOMAINS.test(dom) ? bestFolder(habits.byDom[dom], 3, 0.7) : null);
+      const own = (cfg && cfg.ownDomains || []).map((x) => String(x).toLowerCase()), internal = own.includes(dom); // kolleger fra eget firma sorteres kun ud fra den enkelte afsender, aldrig på firmadomæne
+      const hit = bestFolder(habits.byAddr[addr], internal ? 3 : 2, 0.7) || (dom && !internal && !GENERIC_DOMAINS.test(dom) ? bestFolder(habits.byDom[dom], 3, 0.8) : null);
       if (hit && hit.id !== m.parentFolderId && !isDeletedName(hit.path)) {
         const key = "habit:" + hit.id;
         if (!piles.has(key)) piles.set(key, { key, name: "Som du plejer: " + hit.path, folderName: hit.path, folderId: hit.id, isNew: false, habit: true, items: [], total: 0 });
@@ -103,10 +104,12 @@
     }
     // Intet passer: foreslå en ny mappe, når mindst 3 mails kommer fra samme (ikke-generiske) domæne
     const doms = {};
-    for (const m of rest) { const d = domainOf(fromOf(m).address); if (d && !GENERIC_DOMAINS.test(d)) (doms[d] = doms[d] || []).push(m); }
+    const ownD = (cfg && cfg.ownDomains || []).map((x) => String(x).toLowerCase());
+    for (const m of rest) { const d = domainOf(fromOf(m).address); if (d && !GENERIC_DOMAINS.test(d) && !ownD.includes(d)) (doms[d] = doms[d] || []).push(m); }
     for (const [d, list] of Object.entries(doms)) {
-      if (list.length < 3) continue;
-      const label = d.split(".")[0].replace(/[-_]+/g, " "), nm = label.charAt(0).toUpperCase() + label.slice(1);
+      if (list.length < 5) continue;
+      const nmn = String(fromOf(list[0]).name || ""), after = nmn.includes(",") ? nmn.split(",").pop().trim() : "";
+      const label = after || d.split(".")[0].replace(/[-_]+/g, " "), nm = after || label.charAt(0).toUpperCase() + label.slice(1);
       if (findFolder(folders, nm)) continue;
       piles.set("newdom:" + d, { key: "newdom:" + d, name: "Ny mappe: " + nm, folderName: nm, folderId: null, isNew: true, habit: true, items: list.slice(0, max).map(item), total: list.length });
     }
