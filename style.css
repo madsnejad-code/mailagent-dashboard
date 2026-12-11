@@ -173,3 +173,15 @@ body.outlook .hero{padding:6px 10px 0}
 @keyframes rlspin{to{transform:rotate(360deg)}}
 @keyframes rlrune{0%{opacity:1;fill:#fff}100%{opacity:.5}}
 @media(prefers-reduced-motion:reduce){.rl-ring{animation:none}}
+
+/* Runde 2: mobil og logo */
+.in input{min-width:0}.in button{flex:none}
+.rl .rl-ring{stroke-width:3.4}
+@media (max-width:700px){
+  .kpis{grid-template-columns:repeat(5,1fr);gap:5px}.kpis .k:nth-child(6){display:none}
+  .kpis .k{padding:5px 2px;border-radius:10px}.kpis b{font-size:18px}.kpis small{font-size:9px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .hero .avwrap{width:64px!important;height:64px!important}
+  .tabs button{padding:7px 9px}
+  body{overflow-x:hidden}
+}
+@media (max-width:700px){.hb span:first-child{width:104px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}

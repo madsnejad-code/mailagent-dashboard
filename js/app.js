@@ -131,9 +131,9 @@
   }
   function notifyNew(list) {
     if (!list.length) return;
-    const first = list[0], txt = list.length === 1 ? "Ny mail fra " + L.fromOf(first) + ": " + L.clip(first.subject, 60) : list.length + " nye mails, fx fra " + L.fromOf(first);
+    const nm = (m) => L.fromOf(m).name || L.fromOf(m).address || "Ukendt", first = list[0], txt = list.length === 1 ? "Ny mail fra " + nm(first) + ": " + L.clip(first.subject, 60) : list.length + " nye mails, fx fra " + L.fromOf(first);
     toast(txt);
-    const el = addMsg("bot", "📬 <b>" + esc(txt) + "</b><br>" + list.slice(0, 4).map((m) => "• " + esc(L.fromOf(m)) + ": " + esc(L.clip(m.subject, 60))).join("<br>"));
+    const el = addMsg("bot", "📬 <b>" + esc(txt) + "</b><br>" + list.slice(0, 4).map((m) => "• " + esc(nm(m)) + ": " + esc(L.clip(m.subject, 60))).join("<br>"));
     const b = document.createElement("div"); b.className = "btns";
     b.innerHTML = '<button type="button" class="btn" data-act="gotab:cleanup">Foreslå mappe</button><button type="button" class="btn ghost" data-act="gotab:briefing">Se hvad haster</button>';
     el.querySelector(".b").appendChild(b);
@@ -223,7 +223,7 @@
     if (!S.person || S.person.adresse !== S.personAddr) S.person = await G.loadPerson(graph, S.personAddr);
     const p = S.person, nts = notes()[p.adresse] || [];
     v.innerHTML = head + `<div class="card"><div style="font-family:var(--disp);font-size:20px;font-weight:300">${esc(p.navn)}</div><div class="muted">${esc(p.adresse)}</div>
-      <div style="margin-top:6px"><span class="pill p-cy">${p.antalFra} mails fra</span> <span class="pill p-warn">${p.ulaeste} ulæste</span> ${p.seneste ? `<span class="pill p-vi">senest ${esc(fmtT(p.seneste))}</span>` : ""}</div></div>
+      <div style="margin-top:6px"><span class="pill p-cy">${p.antalFra} ${p.antalFra === 1 ? "mail" : "mails"} fra</span> <span class="pill p-warn">${p.ulaeste} ulæste</span> ${p.seneste ? `<span class="pill p-vi">senest ${esc(fmtT(p.seneste))}</span>` : ""}</div></div>
       <div class="cols"><div class="card"><h3>Historik</h3><div class="tl">${p.tidslinje.map((x) => `<div><small>${esc(fmtT(x.t))} · ${x.dir === "til" ? "du skrev" : "de skrev"}</small>${esc(x.emne)}</div>`).join("") || '<span class="muted">Ingen mails fundet</span>'}</div></div>
       <div class="card"><h3>Åbne punkter (dine egne noter)</h3>${nts.map((n, i) => `<label class="chk"><input type="checkbox" data-act="note:${i}" ${n.done ? "checked" : ""}><span>${esc(n.t)}</span></label>`).join("")}
       <form class="rowf" data-act="addnote" style="margin-top:8px"><input class="field" id="nt" aria-label="Nyt punkt" placeholder="Nyt punkt…"><button class="btn">Tilføj</button></form>
@@ -263,14 +263,14 @@
     const piles = S.piles, done = piles.filter((p) => p.st === 1).length, tot = piles.reduce((s, p) => s + (p.st === 1 ? p.moved || 0 : 0), 0);
     const mode = cfg.directMove ? "Jeg flytter selv, når du godkender." : "Når du godkender, beder jeg agenten flytte dem. Du får et godkendelseskort.";
     v.innerHTML = `<div class="card"><h3>Oprydningsforslag</h3><div class="brief" style="font-size:13px">${piles.reduce((s, p) => s + p.items.length, 0)} mails i ${piles.length} bunker. <b>Jeg flytter kun og sletter aldrig.</b> Mails fra VIP, med nøgleord, markeret eller vigtige ligger altid i fred. ${mode}</div><div class="bar" style="height:9px"><i style="width:${piles.length ? (done / piles.length) * 100 : 0}%"></i></div><div class="muted" style="margin-top:4px">${done} af ${piles.length} bunker udført · ${tot} mails flyttet</div></div>` +
-      (piles.map((p, i) => { const n = p.items.filter((x) => !p.skip.has(x.id)).length; return `<div class="card" style="${p.st ? "opacity:.75" : ""}"><div style="display:flex;justify-content:space-between;gap:8px"><div><b>${esc(p.name)}</b><div class="muted">${n} mails${p.total > p.items.length ? " (viser de første " + p.items.length + ")" : ""}</div></div><div class="cnt">${n}</div></div>
+      (piles.map((p, i) => { const n = p.items.filter((x) => !p.skip.has(x.id)).length; return `<div class="card" style="${p.st ? "opacity:.75" : ""}"><div style="display:flex;justify-content:space-between;gap:8px"><div><b>${esc(p.name)}</b><div class="muted">${n} ${n === 1 ? "mail" : "mails"}${p.total > p.items.length ? " (viser de første " + p.items.length + ")" : ""}</div></div><div class="cnt">${n}</div></div>
         <details><summary class="muted" style="cursor:pointer">Gennemse mails</summary><div class="mails">${p.items.map((x) => `<label><input type="checkbox" data-act="pileitem:${i}:${esc(x.id)}" ${p.skip.has(x.id) ? "" : "checked"}><span>${esc(x.fra)}: ${esc(x.emne)}</span></label>`).join("")}</div></details>
         <div class="rowf" style="align-items:center"><span>Flyttes til <b>«${esc(p.folderName)}»</b></span>${p.isNew ? '<span class="pill p-vi">NY MAPPE</span>' : ""}
         ${p.st === 1 ? `<span class="pill p-ok">${p.agent ? "SENDT TIL AGENTEN" : "UDFØRT"}</span>${p.entry ? `<button class="btn ghost" data-act="pileundo:${i}">Fortryd</button>` : ""}` : `<button class="btn ok" data-act="pileok:${i}" ${n ? "" : "disabled"}>${p.isNew ? "Opret mappe og flyt" : "Godkend bunke"}</button>`}</div></div>`; }).join("") || '<div class="card muted">Ingen forslag lige nu. Din indbakke er ryddelig, eller reglerne under «Lærer» matcher ikke noget.</div>') +
       (cfg.directMove ? "" : '');
     const mails = (S.ov.inbox || []).slice(0, 25);
     v.insertAdjacentHTML("beforeend", `<div class="card"><h3>Flyt selv</h3><div class="muted">Vælg mails, og skriv en eksisterende mappe eller et nyt navn. Findes mappen ikke, opretter jeg den. Jeg sletter aldrig.</div>
-      <form data-act="manmove"><div class="mails">${mails.map((m) => `<label><input type="checkbox" name="mm" value="${esc(m.id)}"><span>${esc(L.fromOf(m))}: ${esc(L.clip(m.subject, 70))}</span></label>`).join("") || '<span class="muted">Ingen mails i indbakken.</span>'}</div>
+      <form data-act="manmove"><div class="mails">${mails.map((m) => `<label><input type="checkbox" name="mm" value="${esc(m.id)}"><span>${esc(L.fromOf(m).name || L.fromOf(m).address || "Ukendt")}: ${esc(L.clip(m.subject, 70))}</span></label>`).join("") || '<span class="muted">Ingen mails i indbakken.</span>'}</div>
       <div class="rowf" style="margin-top:8px"><input class="field" id="mmf" list="mmfl" aria-label="Mappenavn" placeholder="Mappenavn (vælg eller skriv nyt)" autocomplete="off"><datalist id="mmfl">${(S.folders || []).map((f) => `<option value="${esc(f.path || f.displayName)}">`).join("")}</datalist><button class="btn ok">Flyt valgte</button></div></form></div>`);
   }
   async function manMove(form) {
@@ -566,6 +566,7 @@
   async function start() {
     if (DEMO) {
       S.mock = Mock.create({ agentDelay: qs.get("fast") ? 0 : 350 });
+      window.__demo = S.mock; // kun demo: bruges til test
       graph = G.createGraph({ getToken: async () => "demo", fetchImpl: S.mock.fetchImpl, allowMove: !!cfg.directMove }); agent = S.mock.agent;
       $("demo").hidden = false;
     } else {
