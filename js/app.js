@@ -16,7 +16,8 @@
   const S = { ov: null, folders: null, piles: null, person: null, personAddr: null, style: null, since: null, report: undefined, approvals: [], tab: "chat", agentTone: "short", agentLang: "da", briefAgent: "", srResult: "", inOutlook: false, openMail: null, busy: false, mock: null };
   let graph, agent;
   const PN = () => cfg.agentName || "Saga";
-  const LOGO = (s) => `<svg viewBox="0 0 48 48" width="${s}" height="${s}" aria-hidden="true"><defs><linearGradient id="lg${s}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset=".55" stop-color="#a78bfa"/><stop offset="1" stop-color="#f472b6"/></linearGradient></defs><rect width="48" height="48" rx="14" fill="#0e1740"/><rect x="1" y="1" width="46" height="46" rx="13" fill="none" stroke="url(#lg${s})" stroke-width="1.5" opacity=".8"/><path d="M24 9 L27.2 20.8 L39 24 L27.2 27.2 L24 39 L20.8 27.2 L9 24 L20.8 20.8Z" fill="url(#lg${s})"/></svg>`;
+  const RUNES = "ᚠᚢᚦᚨᚱᚲᚷᚹᚺᚾᛁᛃᛇᛈᛉᛊᛏᛒᛖᛗᛚᛜᛞᛟ".split("");
+  const LOGO = (s) => { const big = s >= 60, g = "lg" + s; return `<svg class="rl" viewBox="-100 -100 200 200" width="${s}" height="${s}" aria-hidden="true"><defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#a78bfa"/></linearGradient></defs><g class="rl-ring" fill="none" stroke="url(#${g})" stroke-width="${big ? 2 : 5}"><circle r="88"/><circle r="76" stroke-dasharray="3 7"/></g>${big ? `<g class="rl-runes" fill="url(#${g})" font-size="13" text-anchor="middle" font-family="serif">${RUNES.map((c, k) => { const a = k / RUNES.length * Math.PI * 2; return `<text x="${(Math.cos(a) * 82).toFixed(1)}" y="${(Math.sin(a) * 82 + 4).toFixed(1)}" style="animation-delay:${(k * 0.08).toFixed(2)}s">${c}</text>`; }).join("")}</g>` : ""}<g class="rl-core" fill="none" stroke="url(#${g})" stroke-width="${big ? 6 : 12}" stroke-linecap="round" stroke-linejoin="round"><path d="M22 -34 L-14 -14 L14 10 L-22 34"/><path d="M22 -34 L22 -50 M-22 34 L-22 50" stroke-width="${big ? 4 : 9}"/></g></svg>`; };
 
   /* ---------- Hukommelse i browseren: regler, journal, noter ---------- */
   const userRules = () => ls.get("alma.rules", []);
@@ -504,6 +505,7 @@
   }
 
   /* ---------- Hændelser ---------- */
+  document.addEventListener("click", (e) => { const l = e.target.closest && e.target.closest(".rl"); if (l) { l.classList.add("on"); setTimeout(() => l.classList.remove("on"), 1800); } });
   document.addEventListener("click", async (e) => {
     const el = e.target.closest("[data-act]"); if (!el) return;
     const act = el.dataset.act, [a, b, c] = act.split(":");

@@ -162,3 +162,14 @@ body.outlook .hero{padding:6px 10px 0}
 
 .bl{margin:8px 0 6px 0;padding-left:0;list-style:none}.bl li{margin:6px 0;line-height:1.45}
 .msg .b a{color:#67e8f9;text-decoration:underline}
+
+/* Sagas runering: logo */
+.rl{display:block;overflow:visible;filter:drop-shadow(0 0 5px #22d3ee66);cursor:pointer}
+.rl-ring{transform-origin:0 0;animation:rlspin 40s linear infinite}
+.rl:hover .rl-ring,.rl.on .rl-ring{animation-duration:6s}
+.rl-runes text{opacity:.5}
+.rl.on .rl-runes text{animation:rlrune 1.6s ease-out both}
+.rl-core{transition:transform .25s}.rl:hover .rl-core{transform:scale(1.06)}
+@keyframes rlspin{to{transform:rotate(360deg)}}
+@keyframes rlrune{0%{opacity:1;fill:#fff}100%{opacity:.5}}
+@media(prefers-reduced-motion:reduce){.rl-ring{animation:none}}
