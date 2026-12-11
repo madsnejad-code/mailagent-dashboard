@@ -40,7 +40,7 @@
   }
 
   /* ---------- Faner ---------- */
-  const renderers = { chat: () => {}, brief: renderBrief, sr: renderSR, ap: renderAp, clean: renderClean, rep: renderRep, learn: renderLearn };
+  const renderers = { chat: () => {}, brief: renderBrief, sr: renderSR, ap: renderAp, clean: renderClean, fold: renderFolders, rep: renderRep, learn: renderLearn };
   async function tab(t) {
     S.tab = t;
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.act === "tab:" + t));
@@ -279,24 +279,47 @@
       <form data-act="manmove"><div class="mails">${mails.map((m) => `<label><input type="checkbox" name="mm" value="${esc(m.id)}"><span>${esc(L.fromOf(m).name || L.fromOf(m).address || "Ukendt")}: ${esc(L.clip(m.subject, 70))}</span></label>`).join("") || '<span class="muted">Ingen mails i indbakken.</span>'}</div>
       <div class="rowf" style="margin-top:8px"><input class="field" id="mmf" list="mmfl" aria-label="Mappenavn" placeholder="Mappenavn (vælg eller skriv nyt)" autocomplete="off"><datalist id="mmfl">${(S.folders || []).map((f) => `<option value="${esc(f.path || f.displayName)}">`).join("")}</datalist><button class="btn ok">Flyt valgte</button></div></form></div>`);
   }
-  async function manMove(form) {
-    const ids = [...form.querySelectorAll('input[name="mm"]:checked')].map((x) => x.value), name = $("mmf").value.trim();
-    if (!ids.length) return toast("Vælg mindst én mail.");
-    if (!name) return toast("Skriv eller vælg en mappe.");
-    if (L.isDeletedName(name)) return toast("Jeg flytter aldrig til Slettet post.");
-    if (!cfg.directMove) return toast("Direkte flytning er ikke slået til.");
+  async function doMove(ids, name) { // fælles kerne: find eller opret mappe, flyt, skriv journal. Aldrig til Slettet post.
+    if (!ids.length) { toast("Vælg mindst én mail."); return false; }
+    if (!name) { toast("Skriv eller vælg en mappe."); return false; }
+    if (L.isDeletedName(name)) { toast("Jeg flytter aldrig til Slettet post."); return false; }
+    if (!cfg.directMove) { toast("Direkte flytning er ikke slået til."); return false; }
     setState("thinking");
     try {
       await ensureFolders();
       const lc = name.toLowerCase(); let f = S.folders.find((x) => (x.path || "").toLowerCase() === lc) || S.folders.find((x) => (x.displayName || "").toLowerCase() === lc), dest = f && f.id, isNew = !dest;
       if (!dest) { const c = await G.createFolder(graph, name); dest = c.id; S.folders = null; await ensureFolders(); }
-      const moved = [];
-      for (const id of ids) { const r = await G.moveMessage(graph, id, dest); moved.push({ newId: r.id }); }
-      ls.set("alma.journal", journal().concat([{ ts: Date.now(), pile: "Flyttet manuelt", folder: name, n: moved.length }]).slice(-200));
-      toast(moved.length + " mail" + (moved.length === 1 ? "" : "s") + " flyttet til «" + name + "»" + (isNew ? " (ny mappe oprettet)." : "."));
-      S.piles = null; await loadOv(); await renderClean();
-    } catch (e) { showErr("Flytning stoppede: " + e.message); }
-    setState("idle");
+      let n = 0;
+      for (const id of ids) { await G.moveMessage(graph, id, dest); n++; }
+      ls.set("alma.journal", journal().concat([{ ts: Date.now(), pile: "Flyttet manuelt", folder: name, n }]).slice(-200));
+      toast(n + " mail" + (n === 1 ? "" : "s") + " flyttet til «" + name + "»" + (isNew ? " (ny mappe oprettet)." : "."));
+      S.piles = null; S.folders = null; S.ov = null; await ensureFolders(); await loadOv(); setState("idle"); return true; // S.ov nulstilles, så flyttede mails ikke tæller som nye
+    } catch (e) { showErr("Flytning stoppede: " + e.message); setState("idle"); return false; }
+  }
+  async function manMove(form) {
+    const ids = [...form.querySelectorAll('input[name="mm"]:checked')].map((x) => x.value);
+    if (await doMove(ids, $("mmf").value.trim())) await renderClean();
+  }
+  /* ---------- Mapper: se alle mapper i din egen postkasse, åbn dem og flyt mails (også tilbage til indbakken) ---------- */
+  async function renderFolders() {
+    const v = $("v-fold"); v.innerHTML = '<div class="card muted">Henter dine mapper…</div>';
+    await ensureFolders();
+    const fl = S.folders.slice().sort((a, b) => a.path.localeCompare(b.path, "da"));
+    let open = "";
+    if (S.openFold) {
+      const f = S.folders.find((x) => x.id === S.openFold);
+      if (f) {
+        let list = []; try { list = (await graph.get("/me/mailFolders/" + encodeURIComponent(f.id) + "/messages?$top=50&$select=id,subject,from,receivedDateTime,isRead&$orderby=receivedDateTime desc")).value || []; } catch (e) { open = '<div class="card err">Kunne ikke læse mappen: ' + esc(e.message) + "</div>"; }
+        if (!open) open = `<div class="card"><h3>${esc(f.path)} · ${f.total} mails</h3><div class="muted">De ${list.length} nyeste. Vælg mails og flyt dem, fx tilbage til Indbakke. Jeg sletter aldrig.</div>
+          <form data-act="foldmove"><div class="mails">${list.map((m) => `<label><input type="checkbox" name="mm" value="${esc(m.id)}"><span>${esc(L.fromOf(m).name || L.fromOf(m).address || "Ukendt")}: ${esc(L.clip(m.subject, 70))} <em class="muted">${esc(fmtT(m.receivedDateTime))}</em></span></label>`).join("") || '<span class="muted">Mappen er tom.</span>'}</div>
+          <div class="rowf" style="margin-top:8px"><input class="field" id="fmf" list="fmfl" aria-label="Flyt til mappe" placeholder="Flyt til… (fx Indbakke)" autocomplete="off" value="Indbakke"><datalist id="fmfl">${S.folders.map((x) => `<option value="${esc(x.path)}">`).join("")}</datalist><button class="btn ok">Flyt valgte</button></div></form></div>`;
+      }
+    }
+    v.innerHTML = open + `<div class="card"><h3>Dine mapper (din egen postkasse)</h3><div class="muted">Tryk på en mappe for at se mails i den.</div><div class="btns" style="margin-top:8px">${fl.map((f) => `<button class="mini${f.id === S.openFold ? " on" : ""}" data-act="fold:${esc(f.id)}">${esc(f.path)} · ${f.total}${f.unread ? " (" + f.unread + " ulæste)" : ""}</button>`).join("")}</div></div>`;
+  }
+  async function foldMove(form) {
+    const ids = [...form.querySelectorAll('input[name="mm"]:checked')].map((x) => x.value);
+    if (await doMove(ids, $("fmf").value.trim())) await renderFolders();
   }
   async function pileOk(i) {
     const p = S.piles[i], items = p.items.filter((x) => !p.skip.has(x.id)); if (!items.length || p.st) return;
@@ -518,6 +541,7 @@
     if (el.tagName === "FORM") return;
     try {
       if (a === "tab") return tab(b);
+      if (a === "fold") { S.openFold = act.split(":").slice(1).join(":"); return renderFolders(); }
       if (act === "savereport") return saveReport(true);
       if (a === "signin") { $("lerr").textContent = ""; try { await AppAuth.signIn(); $("login").hidden = true; return start(); } catch (er) { $("lerr").textContent = er.message; return; } }
       if (a === "refresh") { S.folders = S.piles = S.habits = S.person = S.style = S.since = null; S.report = undefined; await loadOv(); return renderers[S.tab](); }
@@ -549,6 +573,7 @@
   document.addEventListener("submit", async (e) => {
     const f = e.target.closest("form[data-act]"), act = f && f.dataset.act; if (!f) return; e.preventDefault();
     if (act === "manmove") return manMove(f);
+    if (act === "foldmove") return foldMove(f);
     if (act === "srsearch") { const t = $("srq").value.trim().toLowerCase(); if (!t) return; let addr = t.includes("@") ? t : null; if (!addr && S.ov) { const hit = S.ov.inbox.find((m) => L.fromOf(m).name && L.fromOf(m).name.toLowerCase().includes(t)); addr = hit && L.fromOf(hit).address; } if (!addr) return toast("Fandt ingen i indbakken med det navn. Skriv e-mailadressen."); S.person = null; return openPerson(addr); }
     if (act === "addnote") { const t = $("nt").value.trim(); if (!t) return; const all = notes(); (all[S.person.adresse] = all[S.person.adresse] || []).push({ t: t.slice(0, 200), done: false }); ls.set("alma.notes", all); return renderSR(); }
     if (act === "addrule") { const c = $("rc").value.trim(), fo = $("rf").value; if (!c || !fo) return; ls.set("alma.rules", userRules().concat([{ id: "u" + Date.now(), name: c, contains: c, folder: fo, on: true }])); S.piles = null; toast("Regel lært: «" + c + "» → " + fo); return renderLearn(); }

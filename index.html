@@ -26,7 +26,7 @@
 </section>
 <section class="kpis" id="kpis"></section>
 <nav class="tabs" id="tabs" role="tablist">
-  <button class="on" data-act="tab:chat">Chat</button><button data-act="tab:brief">Briefing</button><button data-act="tab:sr">Situationsrum</button><button data-act="tab:ap">Godkend<span class="bd" id="apb" hidden>0</span></button><button data-act="tab:clean">Oprydning</button><button data-act="tab:rep">Rapport</button><button data-act="tab:learn">Lærer</button>
+  <button class="on" data-act="tab:chat">Chat</button><button data-act="tab:brief">Briefing</button><button data-act="tab:sr">Situationsrum</button><button data-act="tab:ap">Godkend<span class="bd" id="apb" hidden>0</span></button><button data-act="tab:clean">Oprydning</button><button data-act="tab:fold">Mapper</button><button data-act="tab:rep">Rapport</button><button data-act="tab:learn">Lærer</button>
 </nav>
 <div id="err" class="err" role="alert"></div>
 <div class="pb" id="pb">
@@ -36,7 +36,7 @@
     <div class="sug" id="sug"></div>
   </div>
   <div class="pv" id="v-brief"></div><div class="pv" id="v-sr"></div><div class="pv" id="v-ap"></div>
-  <div class="pv" id="v-clean"></div><div class="pv" id="v-rep"></div><div class="pv" id="v-learn"></div>
+  <div class="pv" id="v-clean"></div><div class="pv" id="v-fold"></div><div class="pv" id="v-rep"></div><div class="pv" id="v-learn"></div>
 </div>
 <div id="vpanel" class="vpanel" hidden><b>Oplæsning</b><label>Stemme<select id="vsel"></select></label><label>Tempo<input id="vrate" type="range" min="0.7" max="1.3" step="0.05" value="0.95"></label><label>Azure-stemme (valgfri, mest naturlig)<select id="azvoice"><option value="da-DK-ChristelNeural">Christel (kvinde)</option><option value="da-DK-JeppeNeural">Jeppe (mand)</option></select></label><label>Azure Speech-nøgle (gemmes kun på denne enhed)<input id="azkey" type="password" autocomplete="off" placeholder="Indsæt nøgle én gang"></label><p id="vnone" class="vhint" hidden>Denne browser har kun en robotagtig dansk stemme. Åbn Outlook i Microsoft Edge: den har gratis, naturlige danske stemmer (Christel og Jeppe), som vælges automatisk her.</p><div class="vrow"><button type="button" class="btn" id="vtest">Prøv stemmen</button><button type="button" class="btn ghost" id="vclose">Luk</button></div></div><form class="in" id="in" autocomplete="off"><button type="button" class="btn ghost" id="mic" data-act="mic" title="Tal til agenten (browserens indbyggede tale-til-tekst)" aria-label="Tal til agenten" hidden>🎤</button><input id="q" aria-label="Skriv til agenten" placeholder="Skriv eller tal: «hvad haster?», «svar til Hansen»"><button type="button" class="btn ghost" id="vbtn" data-act="voice" title="Stemme og oplæsning" aria-label="Stemmeindstillinger" hidden>⚙</button><button type="button" class="btn ghost" id="auto" data-act="auto" title="Læs agentens svar op automatisk" aria-pressed="false" hidden>🔈</button><button class="btn" id="go">Send</button></form>
 <div class="foot" id="foot"></div>
