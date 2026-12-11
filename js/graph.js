@@ -143,7 +143,21 @@
   /* ---------- Handlinger (kun hvis allowMove) ---------- */
   async function createFolder(g, name) { return g.call("POST", "/me/mailFolders", { displayName: name }); }
   async function saveReportDraft(g, subject, html) { return g.call("POST", "/me/messages", { subject, body: { contentType: "html", content: html } }); }
-  async function moveMessage(g, id, destinationId) { return g.call("POST", "/me/messages/" + encodeURIComponent(id) + "/move", { destinationId }); }
+  // Læser afsendere i dine egne mapper (kun læsning) for at lære, hvor mails fra hver afsender plejer at ligge.
+  async function loadHabits(g, folders) {
+    const sys = /^(indbakke|inbox|kladder|drafts|sendt post|sendte elementer|sent items|slettet post|slettede elementer|deleted items|uønsket mail|uønsket e-mail|junk email|junk e-mail|spam|udbakke|outbox|arkiv|archive)$/i;
+    const fl = (folders || []).filter((f) => !sys.test(f.displayName) && f.total !== 0).slice(0, 40), samples = [];
+    for (let i = 0; i < fl.length; i += 4) {
+      await Promise.all(fl.slice(i, i + 4).map(async (f) => {
+        try {
+          const r = await g.get("/me/mailFolders/" + encodeURIComponent(f.id) + "/messages?$top=40&$select=from&$orderby=receivedDateTime desc");
+          for (const m of r.value || []) { const a = m.from && m.from.emailAddress && m.from.emailAddress.address; if (a) samples.push({ addr: a, folderId: f.id, folderPath: f.path }); }
+        } catch (e) { /* en mappe der ikke kan læses, springes over */ }
+      }));
+    }
+    return Logic.learnHabits(samples);
+  }
+    async function moveMessage(g, id, destinationId) { return g.call("POST", "/me/messages/" + encodeURIComponent(id) + "/move", { destinationId }); }
 
-  return { createGraph, check, loadFolders, loadOverview, loadPerson, loadSent, loadSince, findReport, createFolder, moveMessage, saveReportDraft, MSG_SEL };
+  return { createGraph, check, loadFolders, loadOverview, loadPerson, loadSent, loadSince, findReport, createFolder, moveMessage, saveReportDraft, loadHabits, MSG_SEL };
 });

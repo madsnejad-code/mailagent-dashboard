@@ -70,6 +70,49 @@
     return [...piles.values()].filter((p) => p.items.length);
   }
 
+  /* ---------- Lær brugerens vaner: hvor ligger mails fra en afsender plejer at ende? ---------- */
+  const GENERIC_DOMAINS = /^(gmail|hotmail|outlook|live|icloud|yahoo|msn|me|mail|jubii|tdc|youmail|protonmail|post\.tele|privat|stofanet|webspeed)\./i;
+  const SYS_FOLDER = /^(indbakke|inbox|kladder|drafts|sendt post|sendte elementer|sent items|slettet post|slettede elementer|deleted items|uønsket mail|uønsket e-mail|junk email|junk e-mail|spam|udbakke|outbox|arkiv|archive|notater|notes|conversation history|samtalehistorik)$/i;
+  const domainOf = (a) => { const m = String(a || "").toLowerCase().match(/@([^@\s>]+)$/); return m ? m[1] : ""; };
+  function learnHabits(samples) { // samples: [{ addr, folderId, folderPath }]
+    const byAddr = {}, byDom = {};
+    const add = (map, k, s) => { if (!k) return; const e = map[k] || (map[k] = { n: 0, f: {} }); e.n++; const f = e.f[s.folderId] || (e.f[s.folderId] = { n: 0, path: s.folderPath, id: s.folderId }); f.n++; };
+    for (const s of samples || []) { if (!s.addr || !s.folderId || SYS_FOLDER.test(String(s.folderPath || "").split("/").pop())) continue; add(byAddr, s.addr.toLowerCase(), s); const d = domainOf(s.addr); if (d && !GENERIC_DOMAINS.test(d)) add(byDom, d, s); }
+    return { byAddr, byDom };
+  }
+  function bestFolder(entry, minN, minShare) {
+    if (!entry || entry.n < minN) return null;
+    const top = Object.values(entry.f).sort((x, y) => y.n - x.n)[0];
+    return top && top.n / entry.n >= minShare && top.n >= minN ? { id: top.id, path: top.path, n: top.n, of: entry.n } : null;
+  }
+  // Forslag ud fra vaner. Intet flyttes her. Allerede brugte mails (used) og 'hard'-mails springes over.
+  function habitPiles(msgs, habits, folders, cfg, opts) {
+    opts = opts || {}; const now = opts.now || Date.now(), used = opts.used || new Set(), max = opts.maxPerPile || 60;
+    const piles = new Map(), rest = [];
+    const item = (m) => ({ id: m.id, fra: fromOf(m).name || fromOf(m).address, emne: m.subject, modtaget: m.receivedDateTime, fromFolder: m.parentFolderId });
+    for (const m of msgs || []) {
+      if (used.has(m.id) || scoreMail(m, cfg, now).hard) continue;
+      const addr = String(fromOf(m).address || "").toLowerCase(), dom = domainOf(addr);
+      const hit = bestFolder(habits.byAddr[addr], 2, 0.6) || (dom && !GENERIC_DOMAINS.test(dom) ? bestFolder(habits.byDom[dom], 3, 0.7) : null);
+      if (hit && hit.id !== m.parentFolderId && !isDeletedName(hit.path)) {
+        const key = "habit:" + hit.id;
+        if (!piles.has(key)) piles.set(key, { key, name: "Som du plejer: " + hit.path, folderName: hit.path, folderId: hit.id, isNew: false, habit: true, items: [], total: 0 });
+        const p = piles.get(key); p.total++; if (p.items.length < max) p.items.push(item(m)); continue;
+      }
+      rest.push(m);
+    }
+    // Intet passer: foreslå en ny mappe, når mindst 3 mails kommer fra samme (ikke-generiske) domæne
+    const doms = {};
+    for (const m of rest) { const d = domainOf(fromOf(m).address); if (d && !GENERIC_DOMAINS.test(d)) (doms[d] = doms[d] || []).push(m); }
+    for (const [d, list] of Object.entries(doms)) {
+      if (list.length < 3) continue;
+      const label = d.split(".")[0].replace(/[-_]+/g, " "), nm = label.charAt(0).toUpperCase() + label.slice(1);
+      if (findFolder(folders, nm)) continue;
+      piles.set("newdom:" + d, { key: "newdom:" + d, name: "Ny mappe: " + nm, folderName: nm, folderId: null, isNew: true, habit: true, items: list.slice(0, max).map(item), total: list.length });
+    }
+    return [...piles.values()].filter((p) => p.items.length);
+  }
+
   /* ---------- Statistik ---------- */
   function hourHistogram(msgs, dayStart, dayEnd) {
     const h = new Array(24).fill(0);
@@ -189,5 +232,5 @@
   }
   function danishVoices(voices) { return (voices || []).filter((v) => voiceScore(v) >= 0).sort((a, b) => voiceScore(b) - voiceScore(a)); }
 
-  return { pickVoice, danishVoices, voiceScore, scoreMail, urgent, findFolder, isDeletedName, ruleMatches, proposePiles, hourHistogram, byFolder, analyzeStyle, parseReport, briefText, weatherAdvice, clip, fromOf };
+  return { pickVoice, danishVoices, voiceScore, scoreMail, urgent, findFolder, isDeletedName, ruleMatches, proposePiles, learnHabits, habitPiles, hourHistogram, byFolder, analyzeStyle, parseReport, briefText, weatherAdvice, clip, fromOf };
 });

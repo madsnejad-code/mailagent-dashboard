@@ -259,7 +259,13 @@
   async function renderClean() {
     const v = $("v-clean"); v.innerHTML = '<div class="card muted">Finder forslag i dine 100 nyeste mails…</div>';
     await ensureFolders(); if (!S.ov) return;
-    if (!S.piles) S.piles = L.proposePiles(S.ov.inbox, S.folders, allRules(), S.ov.cfgUsed || cfg).map((p) => Object.assign(p, { st: 0, skip: new Set() }));
+    if (!S.piles) {
+      const rp = L.proposePiles(S.ov.inbox, S.folders, allRules(), S.ov.cfgUsed || cfg), used = new Set();
+      rp.forEach((p) => p.items.forEach((x) => used.add(x.id)));
+      let hp = [];
+      try { if (!S.habits) S.habits = await G.loadHabits(graph, S.folders); hp = L.habitPiles(S.ov.inbox, S.habits, S.folders, S.ov.cfgUsed || cfg, { used }); } catch (e) { hp = []; }
+      S.piles = rp.concat(hp).map((p) => Object.assign(p, { st: 0, skip: new Set() }));
+    }
     const piles = S.piles, done = piles.filter((p) => p.st === 1).length, tot = piles.reduce((s, p) => s + (p.st === 1 ? p.moved || 0 : 0), 0);
     const mode = cfg.directMove ? "Jeg flytter selv, når du godkender." : "Når du godkender, beder jeg agenten flytte dem. Du får et godkendelseskort.";
     v.innerHTML = `<div class="card"><h3>Oprydningsforslag</h3><div class="brief" style="font-size:13px">${piles.reduce((s, p) => s + p.items.length, 0)} mails i ${piles.length} bunker. <b>Jeg flytter kun og sletter aldrig.</b> Mails fra VIP, med nøgleord, markeret eller vigtige ligger altid i fred. ${mode}</div><div class="bar" style="height:9px"><i style="width:${piles.length ? (done / piles.length) * 100 : 0}%"></i></div><div class="muted" style="margin-top:4px">${done} af ${piles.length} bunker udført · ${tot} mails flyttet</div></div>` +
@@ -514,7 +520,7 @@
       if (a === "tab") return tab(b);
       if (act === "savereport") return saveReport(true);
       if (a === "signin") { $("lerr").textContent = ""; try { await AppAuth.signIn(); $("login").hidden = true; return start(); } catch (er) { $("lerr").textContent = er.message; return; } }
-      if (a === "refresh") { S.folders = S.piles = S.person = S.style = S.since = null; S.report = undefined; await loadOv(); return renderers[S.tab](); }
+      if (a === "refresh") { S.folders = S.piles = S.habits = S.person = S.style = S.since = null; S.report = undefined; await loadOv(); return renderers[S.tab](); }
       if (a === "ask") return ask(el._q);
       if (a === "mic") return mic();
       if (a === "voice") { $("vpanel").hidden = !$("vpanel").hidden; if (!$("vpanel").hidden) fillVoiceUi(); return; }
@@ -599,7 +605,7 @@
       try {
         await loadOv();
         const talking = azAudio || (window.speechSynthesis && speechSynthesis.speaking);
-        if (S.tab !== "chat" && !talking) { S.folders = S.piles = S.person = S.style = S.since = null; S.report = undefined; renderers[S.tab](); }
+        if (S.tab !== "chat" && !talking) { S.folders = S.piles = S.habits = S.person = S.style = S.since = null; S.report = undefined; renderers[S.tab](); }
       } finally { S.loading = false; }
     };
     setInterval(auto, 60000);
