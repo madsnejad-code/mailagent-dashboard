@@ -185,3 +185,13 @@ body.outlook .hero{padding:6px 10px 0}
   body{overflow-x:hidden}
 }
 @media (max-width:700px){.hb span:first-child{width:104px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+/* Saga Runde 1 */
+.ctl{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 14px 0;position:relative;z-index:2}
+.ctl .mini.on{border-color:var(--cy);box-shadow:0 0 8px rgba(34,211,238,.4)}
+.ctl .mini.warnb{border-color:var(--warn);color:var(--warn)}
+.ctlmsg{font-size:11px;color:var(--mut)}.ctlmsg.bad{color:var(--warn)}.ctlmsg.ok{color:var(--ok)}
+.cobar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 14px 0;position:relative;z-index:2}
+.cobar .mini.on{background:linear-gradient(90deg,rgba(34,211,238,.3),rgba(167,139,250,.3));color:#fff}
+.bad{color:var(--bad)}
+.cols4{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+.pill.p-bad{border-color:var(--bad);color:var(--bad)}

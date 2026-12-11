@@ -1,7 +1,9 @@
 /* Graph-lag med indbygget sikkerhedshvidliste.
  * Altid tilladt: GET under /me.
  * Kun hvis allowMove=true (valgfri funktion, kræver Mail.ReadWrite): POST /me/messages/{id}/move og POST /me/mailFolders.
- * ALDRIG tilladt, uanset hvad: DELETE, PATCH, PUT, send, svar, videresend, flyt til Slettet post.
+ * Kun hvis allowMove=true: PATCH /me/messages/{id} med KUN felterne categories og flag (Saga: fem tilstande og opfølgning).
+ * Pause: når isPaused() er sand, afvises ALLE skrivninger (alt andet end GET).
+ * ALDRIG tilladt, uanset hvad: DELETE, PUT, send, svar, videresend, ændring af mailens indhold, flyt til Slettet post.
  * Hvidlisten er kode, ikke indstilling: kun en kodeændring kan åbne for mere. */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./logic.js"));
@@ -10,12 +12,27 @@
   "use strict";
   const BASE = "https://graph.microsoft.com/v1.0";
   const MOVE_RE = /^\/me\/messages\/[^/?#]+\/move$/;
+  const MSG_RE = /^\/me\/messages\/[^/?#]+$/;
+  const dtOk = (x) => x && typeof x.dateTime === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(x.dateTime) && typeof x.timeZone === "string" && x.timeZone.length < 40;
+  function patchOk(body) {
+    if (!body || typeof body !== "object") return false;
+    const keys = Object.keys(body); if (!keys.length || keys.some((k) => k !== "categories" && k !== "flag")) return false;
+    if ("categories" in body && !(Array.isArray(body.categories) && body.categories.length <= 25 && body.categories.every((c) => typeof c === "string" && c.length > 0 && c.length <= 100 && !/[\u0000-\u001f]/.test(c)))) return false;
+    if ("flag" in body) {
+      const f = body.flag; if (!f || typeof f !== "object" || !["flagged", "notFlagged", "complete"].includes(f.flagStatus)) return false;
+      if (Object.keys(f).some((k) => !["flagStatus", "startDateTime", "dueDateTime", "completedDateTime"].includes(k))) return false;
+      for (const k of ["startDateTime", "dueDateTime", "completedDateTime"]) if (k in f && !dtOk(f[k])) return false;
+    }
+    return true;
+  }
 
   function check(method, path, body, ctx) {
     const p = path.split("?")[0];
     if (/\.\.|%2e|\/\/|\\|%2f|%5c/i.test(p)) throw new Error("Blokeret: ugyldig sti");
     if (method === "GET") { if (!/^\/me(\/|\?|$)/.test(path)) throw new Error("Blokeret: GET uden for /me"); return; }
     if (!ctx.allowMove) throw new Error("Blokeret af sikkerhedsregel: " + method + " " + p + " (kun læsning er slået til)");
+    if (ctx.isPaused && ctx.isPaused()) throw new Error("Saga er sat på pause: ingen ændringer i postkassen.");
+    if (method === "PATCH" && MSG_RE.test(p)) { if (!patchOk(body)) throw new Error("Blokeret: kun categories og flag må ændres på en mail"); return; }
     if (method === "POST" && MOVE_RE.test(p)) {
       if (!body || typeof body.destinationId !== "string" || !body.destinationId) throw new Error("Blokeret: flyt uden destinationId");
       if (ctx.deletedIds.has(body.destinationId) || /^(deleteditems|recoverableitemsdeletions)$/i.test(body.destinationId)) throw new Error("Blokeret: flytning til Slettet post er forbudt");
@@ -36,7 +53,7 @@
 
   function createGraph(opts) {
     const f = opts.fetchImpl || fetch.bind(globalThis), base = opts.base || BASE;
-    const ctx = { allowMove: !!opts.allowMove, deletedIds: new Set() };
+    const ctx = { allowMove: !!opts.allowMove, deletedIds: new Set(), isPaused: opts.isPaused || null };
     const log = [];
     async function call(method, path, body, headers) {
       check(method, path, body, ctx);
@@ -69,7 +86,7 @@
   }
 
   /* ---------- Hentning ---------- */
-  const MSG_SEL = "id,subject,from,receivedDateTime,isRead,importance,flag,hasAttachments,parentFolderId,bodyPreview,webLink";
+  const MSG_SEL = "id,subject,from,receivedDateTime,isRead,importance,flag,hasAttachments,parentFolderId,bodyPreview,webLink,categories,conversationId,toRecipients";
 
   // Flad mappeliste med sti ("Kunder/Hansen"). Begrænset antal kald.
   async function loadFolders(g, maxCalls) {
@@ -157,7 +174,27 @@
     }
     return Logic.learnHabits(samples);
   }
+  /* ---------- Saga Runde 1: læsning ---------- */
+  const SENT_SEL = "id,subject,toRecipients,sentDateTime,conversationId,webLink,flag,categories";
+  async function loadSentSince(g, since, max) {
+    return g.getAll("/me/mailFolders/sentitems/messages?$filter=sentDateTime ge " + since.toISOString() + "&$orderby=sentDateTime desc&$top=100&$select=" + SENT_SEL, max || 300);
+  }
+  async function loadReceivedConv(g, since, max) {
+    return g.getAll("/me/messages?$filter=receivedDateTime ge " + since.toISOString() + "&$top=100&$select=id,conversationId,from,receivedDateTime", max || 600);
+  }
+  async function loadInboxBefore(g, before, max) {
+    return g.getAll("/me/mailFolders/inbox/messages?$filter=receivedDateTime lt " + before.toISOString() + "&$orderby=receivedDateTime desc&$top=100&$select=" + MSG_SEL, max || 300);
+  }
+  async function loadFlagged(g, max) {
+    return g.getAll("/me/messages?$filter=flag/flagStatus eq 'flagged'&$top=50&$select=" + MSG_SEL, max || 50);
+  }
+  async function loadMeetings(g, from, to) {
+    const r = await g.get("/me/calendarView?startDateTime=" + from.toISOString() + "&endDateTime=" + to.toISOString() + "&$orderby=start/dateTime&$top=20&$select=subject,start,end,location,isOnlineMeeting");
+    return (r.value || []).map((x) => ({ emne: x.subject, start: x.start.dateTime.slice(11, 16), sted: (x.location && x.location.displayName) || (x.isOnlineMeeting ? "Teams" : "") }));
+  }
+  /* ---------- Saga Runde 1: skrivning (kun med allowMove, aldrig under pause) ---------- */
+  async function patchMessage(g, id, body) { return g.call("PATCH", "/me/messages/" + encodeURIComponent(id), body); }
     async function moveMessage(g, id, destinationId) { return g.call("POST", "/me/messages/" + encodeURIComponent(id) + "/move", { destinationId }); }
 
-  return { createGraph, check, loadFolders, loadOverview, loadPerson, loadSent, loadSince, findReport, createFolder, moveMessage, saveReportDraft, loadHabits, MSG_SEL };
+  return { createGraph, check, loadFolders, loadOverview, loadPerson, loadSent, loadSince, findReport, createFolder, moveMessage, saveReportDraft, loadHabits, loadSentSince, loadReceivedConv, loadInboxBefore, loadFlagged, loadMeetings, patchMessage, MSG_SEL };
 });

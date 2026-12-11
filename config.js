@@ -22,6 +22,12 @@ window.APP_CONFIG = {
     // "tina@spakompagniet.dk": { vip: ["morten", "revisor"], keywords: ["reklamation", "levering"] },
     // "morten@spakompagniet.dk": { vip: ["tina", "bank", "revisor"] },
   },
+  // Saga Runde 1. Virksomheder kan også tilføjes under fanen "Virksomheder" (gemmes i browseren). Her kan der sættes en startliste:
+  // { id: "firma-a", name: "Firma A", domains: ["firma-a.dk"], keywords: ["ord i emnet"] }
+  companies: [],
+  neverTouch: ["advokat", "juridisk", "opsigelse", "ansættelse", "sygemelding", "fusion", "opkøb"], // Saga sætter aldrig kategori på og flytter aldrig mails med disse ord (kan ændres under Journal)
+  journalKeepDays: 730,   // hvor længe journalen gemmes
+  resetFolder: "Saga arkiv", // hvor postkasse-nulstilling lægger gamle mails (aldrig slet)
   // Oprydningsregler (standard). Mails med VIP/nøgleord/vigtig/markeret flyttes aldrig. Egne regler tilføjes under "Lærer".
   rules: [
     { id: "nyhedsbreve", name: "Nyhedsbreve", folder: "Nyhedsbreve", match: { from: ["nyhedsbrev", "newsletter", "mailchimp"], subject: ["nyhedsbrev", "newsletter", "webinar"] } },

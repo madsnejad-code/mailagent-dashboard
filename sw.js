@@ -1,5 +1,5 @@
 // Netværk først (så opdateringer altid kommer), cache som reserve når man er offline. Rører aldrig Graph/agent-kald.
-const V = "alma-v3-1";
+const V = "saga-r1-1";
 self.addEventListener("install", (e) => { self.skipWaiting(); });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", (e) => {

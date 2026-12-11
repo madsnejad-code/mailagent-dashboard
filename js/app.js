@@ -40,7 +40,7 @@
   }
 
   /* ---------- Faner ---------- */
-  const renderers = { chat: () => {}, brief: renderBrief, sr: renderSR, ap: renderAp, clean: renderClean, fold: renderFolders, rep: renderRep, learn: renderLearn };
+  const renderers = { chat: () => {}, brief: renderBrief, co: () => renderCo(), fu: () => renderFu(), jr: () => renderJournal(), sr: renderSR, ap: renderAp, clean: renderClean, fold: renderFolders, rep: renderRep, learn: renderLearn };
   async function tab(t) {
     S.tab = t;
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.act === "tab:" + t));
@@ -278,6 +278,7 @@
     v.insertAdjacentHTML("beforeend", `<div class="card"><h3>Flyt selv</h3><div class="muted">Vælg mails, og skriv en eksisterende mappe eller et nyt navn. Findes mappen ikke, opretter jeg den. Jeg sletter aldrig.</div>
       <form data-act="manmove"><div class="mails">${mails.map((m) => `<label><input type="checkbox" name="mm" value="${esc(m.id)}"><span>${esc(L.fromOf(m).name || L.fromOf(m).address || "Ukendt")}: ${esc(L.clip(m.subject, 70))}</span></label>`).join("") || '<span class="muted">Ingen mails i indbakken.</span>'}</div>
       <div class="rowf" style="margin-top:8px"><input class="field" id="mmf" list="mmfl" aria-label="Mappenavn" placeholder="Mappenavn (vælg eller skriv nyt)" autocomplete="off"><datalist id="mmfl">${(S.folders || []).map((f) => `<option value="${esc(f.path || f.displayName)}">`).join("")}</datalist><button class="btn ok">Flyt valgte</button></div></form></div>`);
+    v.insertAdjacentHTML("afterbegin", triCardHtml() + resetCardHtml());
   }
   async function doMove(ids, name) { // fælles kerne: find eller opret mappe, flyt, skriv journal. Aldrig til Slettet post.
     if (!ids.length) { toast("Vælg mindst én mail."); return false; }
@@ -289,8 +290,10 @@
       await ensureFolders();
       const lc = name.toLowerCase(); let f = S.folders.find((x) => (x.path || "").toLowerCase() === lc) || S.folders.find((x) => (x.displayName || "").toLowerCase() === lc), dest = f && f.id, isNew = !dest;
       if (!dest) { const c = await G.createFolder(graph, name); dest = c.id; S.folders = null; await ensureFolders(); }
-      let n = 0;
-      for (const id of ids) { await G.moveMessage(graph, id, dest); n++; }
+      let n = 0; const jes = [];
+      try {
+        for (const id of ids) { const m0 = findMsg(id), r = await G.moveMessage(graph, id, dest); n++; jes.push({ action: "flyttet", source: "flyt selv", company: m0 ? Sg.companyOf(m0, companies(), "from") : null, fra: m0 ? L.fromOf(m0).name || L.fromOf(m0).address : "", emne: m0 ? m0.subject : "", detail: "til «" + name + "»", undo: m0 && m0.parentFolderId ? { kind: "move", id: r.id, to: m0.parentFolderId } : null }); }
+      } finally { J.addMany(jes); }
       ls.set("alma.journal", journal().concat([{ ts: Date.now(), pile: "Flyttet manuelt", folder: name, n }]).slice(-200));
       toast(n + " mail" + (n === 1 ? "" : "s") + " flyttet til «" + name + "»" + (isNew ? " (ny mappe oprettet)." : "."));
       S.piles = null; S.folders = null; S.ov = null; await ensureFolders(); await loadOv(); setState("idle"); return true; // S.ov nulstilles, så flyttede mails ikke tæller som nye
@@ -310,6 +313,7 @@
       const f = S.folders.find((x) => x.id === S.openFold);
       if (f) {
         let list = []; try { list = (await graph.get("/me/mailFolders/" + encodeURIComponent(f.id) + "/messages?$top=50&$select=id,subject,from,receivedDateTime,isRead&$orderby=receivedDateTime desc")).value || []; } catch (e) { open = '<div class="card err">Kunne ikke læse mappen: ' + esc(e.message) + "</div>"; }
+        S.foldMsgs = list.map((m) => Object.assign({ parentFolderId: f.id }, m));
         if (!open) open = `<div class="card"><h3>${esc(f.path)} · ${f.total} mails</h3><div class="muted">De ${list.length} nyeste. Vælg mails og flyt dem, fx tilbage til Indbakke. Jeg sletter aldrig.</div>
           <form data-act="foldmove"><div class="mails">${list.map((m) => `<label><input type="checkbox" name="mm" value="${esc(m.id)}"><span>${esc(L.fromOf(m).name || L.fromOf(m).address || "Ukendt")}: ${esc(L.clip(m.subject, 70))} <em class="muted">${esc(fmtT(m.receivedDateTime))}</em></span></label>`).join("") || '<span class="muted">Mappen er tom.</span>'}</div>
           <div class="rowf" style="margin-top:8px"><input class="field" id="fmf" list="fmfl" aria-label="Flyt til mappe" placeholder="Flyt til… (fx Indbakke)" autocomplete="off" value="Indbakke"><datalist id="fmfl">${S.folders.map((x) => `<option value="${esc(x.path)}">`).join("")}</datalist><button class="btn ok">Flyt valgte</button></div></form></div>`;
@@ -329,7 +333,8 @@
         let dest = p.folderId;
         if (!dest) { const f = await G.createFolder(graph, p.folderName); dest = f.id; S.folders = null; await ensureFolders(); }
         const moved = [];
-        for (const it of items) { const r = await G.moveMessage(graph, it.id, dest); moved.push({ newId: r.id, from: it.fromFolder }); }
+        const jes = [];
+        try { for (const it of items) { const r = await G.moveMessage(graph, it.id, dest); moved.push({ newId: r.id, from: it.fromFolder }); const m0 = findMsg(it.id); jes.push({ action: "flyttet", source: "oprydning", company: m0 ? Sg.companyOf(m0, companies(), "from") : null, fra: it.fra, emne: it.emne, detail: "til «" + p.folderName + "» (" + p.name + ")", undo: it.fromFolder ? { kind: "move", id: r.id, to: it.fromFolder } : null }); } } finally { J.addMany(jes); }
         const entry = { ts: Date.now(), pile: p.name, folder: p.folderName, moved };
         ls.set("alma.journal", journal().concat([{ ts: entry.ts, pile: p.name, folder: p.folderName, n: moved.length }]).slice(-200));
         p.st = 1; p.moved = moved.length; p.entry = entry; p.folderId = dest; p.isNew = false;
@@ -348,6 +353,7 @@
     try {
       const inbox = await graph.get("/me/mailFolders/inbox?$select=id");
       for (const m of p.entry.moved) await G.moveMessage(graph, m.newId, m.from || inbox.id);
+      { const ids = new Set(p.entry.moved.map((m) => m.newId)); for (const e of J.all()) if (e.undo && ids.has(e.undo.id) && !e.undone) J.patch(e.id, { undone: true }); J.add({ action: "fortryd", source: "oprydning", detail: "Fortrød bunken «" + p.name + "» (" + p.entry.moved.length + " mails)" }); }
       p.st = 0; p.entry = null; S.piles = null; toast("Fortrudt. Mails er lagt tilbage."); await loadOv();
     } catch (e) { showErr("Kunne ikke fortryde: " + e.message); }
     setState("idle"); await renderClean();
@@ -533,6 +539,241 @@
     upd(); try { Office.context.mailbox.addHandlerAsync(Office.EventType.ItemChanged, upd); } catch (e) { /* */ }
   }
 
+  /* ---------- Saga Runde 1: virksomheder, fem tilstande, opfølgning, journal, pause og tørkørsel ---------- */
+  const Sg = window.Saga;
+  const J = Sg.createJournal(ls, { keepDays: cfg.journalKeepDays || 730 });
+  const companies = () => ls.get("saga.companies", null) || cfg.companies || [];
+  const coName = (id) => (id === "_andet" ? "Andet" : ((companies().find((c) => c.id === id) || {}).name || ""));
+  const coColor = (id) => ((companies().find((c) => c.id === id) || {}).color || "#94a3b8");
+  const neverList = () => ls.get("saga.never", null) || cfg.neverTouch || [];
+  const isPaused = () => ls.get("saga.paused", false);
+  const isDry = () => ls.get("saga.dry", true); // tørkørsel er standard for nye funktioner
+  const inCo = (id) => !S.co || (S.co === "_andet" ? !id : id === S.co);
+  S.co = ""; S.waiting = null; S.flagged = null; S.waitDays = 5; S.triEx = new Set(); S.reset = null; S.close = null; S.jf = { p: "today", a: "", q: "" };
+  const findMsg = (id) => ((S.ov && S.ov.inbox) || []).find((m) => m.id === id) || (S.foldMsgs || []).find((m) => m.id === id) || null;
+  const agoTxt = (d) => (d === 0 ? "i dag" : d === 1 ? "i går" : d + " dage");
+  const dl = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); };
+  const coPill = (id) => (id ? `<span class="pill" style="border-color:${coColor(id)};color:${coColor(id)}">${esc(coName(id) || "Andet")}</span>` : "");
+
+  function renderCtl() {
+    const p = isPaused(), d = isDry();
+    $("ctl").innerHTML = `<button class="mini ${p ? "warnb" : ""}" data-act="sg:pause" aria-pressed="${p}">${p ? "▶ Genoptag Saga" : "⏸ Pause Saga"}</button><button class="mini ${d ? "on" : ""}" data-act="sg:dry" aria-pressed="${d}" title="Nye funktioner viser kun, hvad de ville gøre">🧪 Tørkørsel: ${d ? "TIL" : "fra"}</button>` +
+      (p ? '<span class="ctlmsg bad">Saga er på pause: intet ændres i postkassen.</span>' : d ? '<span class="ctlmsg">Tørkørsel: sortering, opfølgning og nulstilling viser kun, hvad de ville gøre. Slå fra for at udføre.</span>' : '<span class="ctlmsg ok">Tørkørsel er fra: godkendte handlinger udføres, logges og kan fortrydes.</span>');
+  }
+  function renderCoBar() {
+    const cs = companies(), b = $("cobar");
+    if (!cs.length) { b.innerHTML = '<span class="muted">Ingen virksomheder endnu. <a href="#" class="lnk" data-act="tab:co">Tilføj dem her</a>, så kan alt filtreres pr. virksomhed.</span>'; return; }
+    const chip = (id, name, col) => `<button class="mini${S.co === id ? " on" : ""}" data-act="sg:co:${esc(id)}"${col ? ` style="border-color:${col}"` : ""}>${esc(name)}</button>`;
+    b.innerHTML = chip("", "Alle virksomheder") + cs.map((c) => chip(c.id, c.name, c.color)).join("") + chip("_andet", "Andet");
+  }
+  async function afterCoChange() { renderCoBar(); if (["co", "fu", "jr", "clean"].includes(S.tab)) await renderers[S.tab](); }
+
+  /* ----- Udfør ændringer: pause, tørkørsel, journal ----- */
+  async function runOp(op, source) {
+    const base = { source, company: op.company || null, fra: op.fra, emne: op.emne };
+    if (op.kind === "cat") { await G.patchMessage(graph, op.id, { categories: op.next }); return Object.assign(base, { action: "kategori", detail: op.state + (op.why ? " (" + op.why + ")" : ""), undo: { kind: "cats", id: op.id, prev: op.prev } }); }
+    if (op.kind === "flag") { await G.patchMessage(graph, op.id, Sg.flagBody(op.days)); return Object.assign(base, { action: "opfølgning", detail: "Følg op om " + op.days + (op.days === 1 ? " dag" : " dage"), undo: { kind: "flag", id: op.id, prev: op.prevFlag || { flagStatus: "notFlagged" } } }); }
+    if (op.kind === "move") { const r = await G.moveMessage(graph, op.id, op.dest); return Object.assign(base, { action: "flyttet", detail: "til «" + op.destName + "»", undo: op.from ? { kind: "move", id: r.id, to: op.from } : null }); }
+    throw new Error("Ukendt handling");
+  }
+  // Returnerer { dry, ok, fail } eller null hvis blokeret. Alt logges i journalen.
+  async function execOps(ops, label, source) {
+    if (!ops.length) { toast("Intet at gøre."); return null; }
+    if (isPaused()) { toast("Saga er på pause. Tryk «Genoptag Saga» for at fortsætte."); return null; }
+    if (!cfg.directMove) { toast("Skriveadgang er ikke slået til (directMove)."); return null; }
+    if (isDry()) {
+      J.add({ action: "tørkørsel", source, detail: label + ": ville have gjort " + ops.length + " ændringer. Intet ændret.", result: "tørkørsel" });
+      toast("Tørkørsel: " + ops.length + (ops.length === 1 ? " ændring" : " ændringer") + " ville være udført. Intet er ændret. Slå tørkørsel fra for at udføre."); return { dry: true, n: ops.length };
+    }
+    let ok = 0, fail = 0, lastErr = ""; const entries = [];
+    setState("thinking");
+    try {
+      for (const op of ops) {
+        if (isPaused()) { lastErr = "pause"; break; }
+        try { entries.push(await runOp(op, source)); ok++; }
+        catch (e) { fail++; lastErr = e.message; entries.push({ action: "fejl", source, company: op.company || null, fra: op.fra, emne: op.emne, detail: e.message, result: "fejl" }); if (/Blokeret|pause/.test(e.message)) break; }
+      }
+    } finally { J.addMany(entries); setState("idle"); }
+    toast(ok + " udført" + (fail ? ", " + fail + " fejlede (se Journal)" : "") + ". Du kan fortryde under Journal.");
+    return { ok, fail, lastErr };
+  }
+  async function undoEntry(id) {
+    const e = J.all().find((x) => x.id === id), rq = Sg.undoRequest(e);
+    if (!rq) return toast("Kan ikke fortrydes.");
+    if (isPaused()) return toast("Saga er på pause.");
+    await graph.call(rq.method, rq.path, rq.body);
+    J.patch(id, { undone: true }); J.add({ action: "fortryd", source: "knap", company: e.company, fra: e.fra, emne: e.emne, detail: "Fortrød: " + e.action + " " + (e.detail || "") });
+  }
+  async function undoToday() {
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const list = J.all().filter((e) => e.ts >= +d0 && Sg.undoRequest(e)).sort((a, b) => b.ts - a.ts);
+    if (!list.length) return toast("Intet at fortryde fra i dag.");
+    setState("thinking"); let n = 0, bad = 0;
+    for (const e of list) { try { await undoEntry(e.id); n++; } catch (er) { bad++; } }
+    setState("idle"); toast(n + " fortrudt" + (bad ? ", " + bad + " kunne ikke fortrydes" : "") + "."); S.ov = null; S.piles = null; await loadOv(); await renderJournal();
+  }
+
+  /* ----- Venter på svar og opfølgning ----- */
+  async function ensureWaiting() {
+    if (S.waiting) return S.waiting;
+    const since = new Date(Date.now() - 30 * 864e5);
+    const [sent, recv] = await Promise.all([G.loadSentSince(graph, since, 200), G.loadReceivedConv(graph, since, 600)]);
+    return (S.waiting = Sg.awaitingReply(sent, recv, { me: S.ov && S.ov.upn, minDays: 2, now: Date.now(), companies: companies(), never: neverList() }));
+  }
+  const fuBtns = (id) => [1, 3, 7].map((d) => `<button class="mini" data-act="sg:fu:${esc(id)}:${d}" title="Sæt opfølgningsmarkering i Outlook">Følg op om ${d} d</button>`).join(" ");
+  async function followUp(id, days) {
+    const w = (S.waiting || []).find((x) => x.id === id), m = findMsg(id) || (S.flagged || []).find((x) => x.id === id);
+    const meta = w ? { fra: w.til.join(", "), emne: w.emne, company: w.company, prevFlag: w.prevFlag } : m ? { fra: L.fromOf(m).name || L.fromOf(m).address, emne: m.subject, company: Sg.companyOf(m, companies(), "from"), prevFlag: m.flag } : null;
+    if (!meta) return toast("Fandt ikke mailen.");
+    const r = await execOps([Object.assign({ kind: "flag", id, days }, meta)], "Følg op om " + days + " dage", "følg op");
+    if (r && !r.dry && r.ok) { const fb = Sg.flagBody(days).flag; if (m) m.flag = fb; if (w) w.flagged = true; S.flagged = null; }
+    if (S.tab === "fu") await renderFu();
+  }
+  async function renderFu() {
+    const v = $("v-fu"); v.innerHTML = '<div class="card muted">Henter sendte mails og svar…</div>';
+    const all = await ensureWaiting(); if (!S.flagged) S.flagged = await G.loadFlagged(graph).catch(() => []);
+    const wl = all.filter((w) => w.dage >= S.waitDays && inCo(w.company)), fl = (S.flagged || []).filter((m) => inCo(Sg.companyOf(m, companies(), "from")));
+    const now = Date.now(), due = (m) => Sg.flagDue(m);
+    const seg = [2, 5, 10].map((n) => `<button class="${S.waitDays === n ? "on" : ""}" data-act="sg:wd:${n}">${n} dage</button>`).join("");
+    v.innerHTML = `<div class="card"><h3>Aftenlukning</h3><div class="muted">Dagens afslutning: hvad blev klaret, hvad er forfaldent, og de tre første ting i morgen.</div><div class="btns"><button class="btn" data-act="sg:close">Kør aftenlukning</button></div>${S.close ? closeHtml() : ""}</div>
+      <div class="card"><h3>Venter på svar${S.co ? " · " + esc(coName(S.co)) : ""}</h3><div class="rowf" style="align-items:center"><span class="muted">Ingen svar efter mindst</span><div class="seg">${seg}</div></div>
+      ${wl.map((w) => `<div class="row" style="align-items:flex-start;flex-direction:column"><div style="display:flex;justify-content:space-between;width:100%;gap:8px"><b>${esc(L.clip(w.emne, 70))}</b><em class="${w.dage >= 10 ? "bad" : ""}">${agoTxt(w.dage)}</em></div><div class="muted">Til: ${esc(w.til.join(", "))} ${coPill(w.company)} ${w.flagged ? '<span class="pill p-warn">MARKERET</span>' : ""}</div>
+      <div class="btns">${w.link ? `<a class="btn ghost" href="${esc(w.link)}" target="_blank" rel="noopener">Åbn i Outlook</a>` : ""}${fuBtns(w.id)}<button class="mini" data-act="sg:venter:${esc(w.id)}" title="Sæt kategorien Saga: Venter">Mærk «Venter»</button><button class="mini" data-act="sg:remind:${esc(w.id)}">Bed agenten skrive påmindelse</button></div></div>`).join("") || `<div class="muted" style="margin-top:8px">Intet venter på svar i mere end ${S.waitDays} dage${S.co ? " i " + esc(coName(S.co)) : ""}. 🎉</div>`}
+      <div class="muted" style="margin-top:6px">Ud fra dine sendte mails de sidste 30 dage uden nyere svar i samme samtale.</div></div>
+      <div class="card"><h3>Markeret til opfølgning (${fl.length})</h3>${fl.map((m) => { const d = due(m), over = d && +d < now; return `<div class="row"><span>${esc(L.fromOf(m).name || L.fromOf(m).address)}: ${esc(L.clip(m.subject, 60))} ${coPill(Sg.companyOf(m, companies(), "from"))}</span><em class="${over ? "bad" : ""}">${d ? (over ? "forfalden " : "senest ") + esc(d.toLocaleDateString("da-DK", { day: "numeric", month: "short" })) : "uden dato"}</em></div>`; }).join("") || '<div class="muted">Ingen markerede mails.</div>'}</div>
+      <div class="card"><h3>Sæt opfølgning på det, der kræver dig</h3>${((S.ov && S.ov.haster) || []).filter((h) => { const m = findMsg(h.id); return !m || inCo(Sg.companyOf(m, companies(), "from")); }).map((h) => `<div class="row" style="align-items:flex-start;flex-direction:column"><span>${esc(h.fra)}: ${esc(L.clip(h.emne, 60))}</span><div class="btns">${fuBtns(h.id)}</div></div>`).join("") || '<div class="muted">Intet haster.</div>'}</div>`;
+  }
+  function closeHtml() {
+    const c = S.close; if (!c) return "";
+    return `<div class="draft" style="margin-top:10px"><b>I dag</b><br>Flyttet ${c.done.flyttet} · kategorier ${c.done.kategorier} · opfølgninger ${c.done.opfoelgning} · slettet 0<br><br><b>Forfaldent</b><br>• ${c.overdueWaiting.length} venter på svar<br>• ${c.overdueFlags.length} markeringer forfalder i dag eller er overskredet<br>• ${c.vipUnread.length} ulæste fra VIP/vigtige<br><br><b>I morgen</b><br>${c.tomorrow.length ? c.tomorrow.map((x) => "• " + esc(x.start) + " " + esc(x.emne)).join("<br>") : "Ingen møder"}<br><br><b>De tre første ting</b><br>${c.top3.map((t, i) => (i + 1) + ". " + esc(t)).join("<br>") || "Intet presserende."}</div><div class="btns"><button class="btn ghost" data-act="sg:speakclose">🔈 Læs op</button></div>`;
+  }
+  async function runClose() {
+    const w = await ensureWaiting(); if (!S.flagged) S.flagged = await G.loadFlagged(graph).catch(() => []);
+    const t0 = new Date(); t0.setDate(t0.getDate() + 1); t0.setHours(0, 0, 0, 0);
+    const tomorrow = await G.loadMeetings(graph, t0, new Date(+t0 + 864e5)).catch(() => []);
+    S.close = Sg.closing({ journal: J.all(), waiting: w, flagged: S.flagged, inbox: S.ov.inbox, cfg: S.ov.cfgUsed || cfg, tomorrow, waitDays: S.waitDays });
+    S.closeText = Sg.closingText(S.close, S.ov.navn);
+    await renderFu();
+  }
+
+  /* ----- Virksomheder ----- */
+  async function renderCo() {
+    const v = $("v-co"); if (!S.ov) { v.innerHTML = '<div class="card muted">Henter…</div>'; return; }
+    const cs = companies(); let waiting = [];
+    if (cs.length) { try { waiting = await ensureWaiting(); } catch (e) { waiting = []; } }
+    const rows = Sg.perCompany(S.ov.inbox, waiting, cs, S.ov.cfgUsed || cfg, Date.now());
+    const ids = cs.map((c) => c.id).concat(["_andet"]).filter((id) => !S.co || id === S.co);
+    const tr = (id) => { const r = rows[id] || { ulaeste: 0, kraever: 0, venter: 0, aeldste: null, total: 0 }; return `<div class="row"><span><i class="dot" style="background:${coColor(id)}"></i><b>${esc(coName(id))}</b></span><span class="cols4"><em>${r.ulaeste} ulæste</em><em class="${r.kraever ? "bad" : ""}">${r.kraever} kræver dig</em><em>${r.venter} venter på svar</em><em>${r.aeldste ? "ældste " + Math.floor((Date.now() - r.aeldste) / 864e5) + " d" : "–"}</em></span></div>`; };
+    const mine = S.co ? S.ov.inbox.filter((m) => !m.isRead && inCo(Sg.companyOf(m, cs, "from"))).slice(0, 15) : [];
+    v.innerHTML = `<div class="card"><h3>Overblik pr. virksomhed</h3>${cs.length ? ids.map(tr).join("") + '<div class="muted" style="margin-top:6px">Ud fra de 100 nyeste mails i indbakken og dine sendte mails de sidste 30 dage.</div>' : '<div class="muted">Tilføj dine virksomheder nedenfor (navn og e-maildomæner), så sorteres overblikket pr. virksomhed.</div>'}</div>` +
+      (S.co ? `<div class="card"><h3>Ulæst i ${esc(coName(S.co))}</h3>${mine.map((m) => `<div class="row"><span>${esc(L.fromOf(m).name || L.fromOf(m).address)}: ${esc(L.clip(m.subject, 60))}</span><em>${esc(fmtT(m.receivedDateTime))}</em></div>`).join("") || '<div class="muted">Intet ulæst.</div>'}</div>` : "") +
+      `<div class="card"><h3>Mine virksomheder</h3>${cs.map((c) => `<div class="tg"><div style="min-width:0"><i class="dot" style="background:${esc(c.color)}"></i><b>${esc(c.name)}</b><div class="muted">${esc((c.domains || []).join(", ") || "ingen domæner")}${(c.keywords || []).length ? " · ord: " + esc(c.keywords.join(", ")) : ""}</div></div><button class="mini" data-act="sg:delco:${esc(c.id)}">Fjern</button></div>`).join("") || '<div class="muted">Ingen endnu.</div>'}
+      <form class="rowf" data-act="sg_addco" style="margin-top:10px"><input class="field" id="cn" aria-label="Virksomhedens navn" placeholder="Navn" maxlength="60" required><input class="field" id="cd" aria-label="Domæner" placeholder="Mail-domæner, adskilt med komma (fx firma.dk)"><input class="field" id="ck" aria-label="Nøgleord" placeholder="Nøgleord i emne (valgfrit)"><button class="btn">Tilføj</button></form>
+      <div class="muted" style="margin-top:6px">Gemmes i denne browser. Virksomheden genkendes på afsenderens (eller modtagerens) mail-domæne, ellers på nøgleord i emnet.</div></div>`;
+  }
+
+  /* ----- Fem tilstande + nulstilling (vises i Oprydning) ----- */
+  function triPlan() {
+    const p = Sg.planTriage(S.ov.inbox, { cfg: S.ov.cfgUsed || cfg, companies: companies(), never: neverList(), company: S.co, now: Date.now() });
+    p.items = p.items.filter((x) => !S.triEx.has(x.id)); return p;
+  }
+  function triCardHtml() {
+    const p = triPlan(), dry = isDry();
+    const chip = (s) => `<span class="pill p-cy">${esc(s)}: ${p.items.filter((x) => x.state === s).length}</span>`;
+    return `<div class="card"><h3>Fem tilstande: Gør · Svar · Venter · Læs · Arkivér</h3><div class="muted">Giver hver mail et farvemærke (kategori «Saga: …»). Intet flyttes og intet slettes. Usikre mails får intet mærke. Mærker du selv har sat, bevares.</div>
+      <div style="margin:8px 0">${["Gør", "Svar", "Læs", "Arkivér"].map(chip).join(" ")}</div>
+      <div class="muted">${p.items.length} forslag${S.co ? " i " + esc(coName(S.co)) : ""}. Sprunget over: ${p.skipped.usikker} usikre, ${p.skipped.har} har allerede et Saga-mærke, ${p.skipped.never} på «Rør aldrig»-listen${S.co ? ", " + p.skipped.andenVirksomhed + " i andre virksomheder" : ""}.</div>
+      <details><summary class="muted" style="cursor:pointer">Gennemse forslag</summary><div class="mails">${p.items.slice(0, 60).map((x) => `<label><input type="checkbox" data-act="sg:triex:${esc(x.id)}" checked><span><b>${esc(x.state)}</b> · ${esc(x.fra)}: ${esc(L.clip(x.emne, 55))} <em class="muted">(${esc(x.why)})</em></span></label>`).join("") || '<span class="muted">Ingen forslag.</span>'}</div></details>
+      <div class="btns"><button class="btn ok" data-act="sg:tri:go" ${p.items.length ? "" : "disabled"}>${dry ? "Kør tørkørsel (intet ændres)" : "Sæt " + p.items.length + " mærker"}</button></div></div>`;
+  }
+  function resetCardHtml() {
+    const r = S.reset, dry = isDry(), seg = [30, 60, 90].map((n) => `<button class="${r && r.days === n ? "on" : ""}" data-act="sg:reset:find:${n}">Ældre end ${n} dage</button>`).join("");
+    let body = "";
+    if (r && r.busy) body = '<div class="muted" style="margin-top:8px">Finder gamle mails…</div>';
+    else if (r && r.plan) {
+      const n = Math.min(r.plan.items.length, 200);
+      body = `<div class="muted" style="margin-top:8px">${r.plan.items.length} mails kan flyttes til «${esc(cfg.resetFolder || "Saga arkiv")}»${r.plan.items.length > 200 ? " (jeg flytter 200 ad gangen)" : ""}. Sprunget over: ${r.plan.skipped.hard} VIP/markerede/vigtige, ${r.plan.skipped.aktiv} i aktive tråde (du har skrevet i dem), ${r.plan.skipped.never} på «Rør aldrig»-listen${S.co ? ", " + r.plan.skipped.andenVirksomhed + " i andre virksomheder" : ""}.</div>
+        <details><summary class="muted" style="cursor:pointer">Gennemse</summary><div class="mails">${r.plan.items.slice(0, 40).map((x) => `<div class="muted">${esc(x.fra)}: ${esc(L.clip(x.emne, 55))} · ${esc(fmtT(x.modtaget))}</div>`).join("")}</div></details>
+        <div class="btns"><button class="btn ok" data-act="sg:reset:go" ${n ? "" : "disabled"}>${dry ? "Kør tørkørsel (intet ændres)" : "Flyt " + n + " mails til arkiv"}</button></div>`;
+    }
+    return `<div class="card"><h3>Postkasse-nulstilling</h3><div class="muted">Flytter gamle, læste mails fra indbakken til en arkivmappe. Aldrig slet. Alt kan fortrydes under Journal.</div><div class="seg" style="margin-top:8px">${seg}</div>${body}</div>`;
+  }
+  async function resetFind(days) {
+    S.reset = { days, busy: true }; await renderClean();
+    try {
+      const before = new Date(Date.now() - days * 864e5), [old, sent] = await Promise.all([G.loadInboxBefore(graph, before, 300), G.loadSentSince(graph, before, 400)]);
+      S.reset = { days, plan: Sg.planReset(old, { cfg: S.ov.cfgUsed || cfg, companies: companies(), never: neverList(), company: S.co, sentConvIds: sent.map((x) => x.conversationId).filter(Boolean), now: Date.now() }) };
+    } catch (e) { S.reset = null; showErr("Kunne ikke finde gamle mails: " + e.message); }
+    await renderClean();
+  }
+  async function resetGo() {
+    const plan = S.reset && S.reset.plan; if (!plan) return;
+    const items = plan.items.slice(0, 200), name = cfg.resetFolder || "Saga arkiv";
+    let dest = null;
+    if (!isDry() && !isPaused() && cfg.directMove) {
+      await ensureFolders(); const f = L.findFolder(S.folders, name);
+      if (f) dest = f.id; else { try { dest = (await G.createFolder(graph, name)).id; S.folders = null; await ensureFolders(); } catch (e) { return showErr("Kunne ikke oprette mappen «" + name + "»: " + e.message); } }
+    }
+    const r = await execOps(items.map((x) => Object.assign({}, x, { dest, destName: name })), "Postkasse-nulstilling", "nulstilling");
+    if (r && !r.dry) { S.reset = null; S.piles = null; S.ov = null; await loadOv(); }
+    await renderClean();
+  }
+
+  /* ----- Journal ----- */
+  function jFiltered() {
+    const d0 = new Date(); d0.setHours(0, 0, 0, 0); const since = S.jf.p === "today" ? +d0 : S.jf.p === "week" ? Date.now() - 7 * 864e5 : 0;
+    return Sg.query(J.all(), { since, company: S.co, action: S.jf.a, q: S.jf.q });
+  }
+  async function renderJournal() {
+    const list = jFiltered(), v = $("v-jr"), all = J.all(), d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    const canUndo = all.filter((e) => e.ts >= +d0 && Sg.undoRequest(e)).length;
+    const wk = all.filter((e) => e.ts > Date.now() - 7 * 864e5);
+    const cnt = (a) => wk.filter((e) => e.action === a && e.result === "ok").length;
+    const seg = (items, cur, pre) => items.map((x) => `<button class="${cur === x[0] ? "on" : ""}" data-act="${pre}:${x[0]}">${x[1]}</button>`).join("");
+    v.innerHTML = `<div class="card"><h3>Journal over alt Saga gør${S.co ? " · " + esc(coName(S.co)) : ""}</h3>
+      <div class="kp" style="margin-bottom:8px"><div class="card"><b style="color:#22d3ee">${cnt("flyttet")}</b><small>flyttet (7 dage)</small></div><div class="card"><b style="color:#a78bfa">${cnt("kategori")}</b><small>kategorier</small></div><div class="card"><b style="color:#f472b6">${cnt("opfølgning")}</b><small>opfølgninger</small></div><div class="card"><b style="color:#34d399">${wk.filter((e) => e.action === "fortryd").length}</b><small>fortrudt</small></div><div class="card"><b style="color:#fbbf24">0</b><small>slettet</small></div></div>
+      <div class="rowf" style="align-items:center"><div class="seg">${seg([["today", "I dag"], ["week", "7 dage"], ["all", "Alt"]], S.jf.p, "sg:jp")}</div><div class="seg">${seg([["", "Alle"], ["flyttet", "Flyttet"], ["kategori", "Kategori"], ["opfølgning", "Opfølgning"], ["tørkørsel", "Tørkørsel"], ["fortryd", "Fortryd"], ["fejl", "Fejl"]], S.jf.a, "sg:jact")}</div></div>
+      <form class="rowf" data-act="sg_jsearch" style="margin-top:8px"><input class="field" id="jq" aria-label="Søg i journalen" placeholder="Søg i afsender, emne eller handling" value="${esc(S.jf.q)}"><button class="btn">Søg</button></form>
+      <div class="btns"><button class="btn ghost" data-act="sg:undoall" ${canUndo ? "" : "disabled"}>Fortryd alt fra i dag (${canUndo})</button><button class="btn ghost" data-act="sg:exp:csv">Eksportér til Excel (CSV)</button><button class="btn ghost" data-act="sg:exp:jsonl">Eksportér JSONL</button></div></div>
+      <div class="card"><h3>${list.length} poster</h3>${list.slice(0, 200).map((e) => `<div class="row" style="align-items:flex-start;flex-direction:column"><div style="display:flex;justify-content:space-between;width:100%;gap:8px"><span><span class="pill ${e.result === "fejl" ? "p-bad" : e.result === "tørkørsel" ? "p-vi" : "p-cy"}">${esc(e.action)}${e.result === "tørkørsel" ? " (tør)" : ""}</span> ${coPill(e.company)} ${e.undone ? '<span class="pill p-warn">FORTRUDT</span>' : ""}</span><em>${esc(fmtT(e.ts))}</em></div><div>${e.fra ? esc(e.fra) + ": " : ""}${esc(L.clip(e.emne || "", 70))}</div><div class="muted">${esc(e.detail || "")} · udløst af ${esc(e.source || "")}</div>${Sg.undoRequest(e) ? `<div class="btns"><button class="mini" data-act="sg:undo:${esc(e.id)}">Fortryd</button></div>` : ""}</div>`).join("") || '<div class="muted">Ingen poster i dette udsnit.</div>'}${list.length > 200 ? '<div class="muted">Viser de nyeste 200. Eksportér for alle.</div>' : ""}</div>
+      <div class="card"><h3>Hvad må Saga?</h3><div class="brief" style="font-size:13px"><b>Kan:</b> læse din mail og kalender · sætte kategorier og opfølgningsmarkering · flytte mails mellem mapper og oprette mapper · lave en rapport-kladde uden modtagere.<br><b>Kan ikke (spærret i koden):</b> slette · sende, svare eller videresende · ændre en mails tekst · flytte til Slettet post.<br><b>Lige nu:</b> ${isPaused() ? "på pause" : "aktiv"} · tørkørsel ${isDry() ? "til" : "fra"} · skriveadgang ${cfg.directMove ? "slået til" : "slået fra"}. Journalen gemmer kun afsender, emne og handling (ikke mailens tekst) i denne browser i ${cfg.journalKeepDays || 730} dage.</div></div>
+      <div class="card"><h3>Rør aldrig</h3><div class="muted">Mails med disse ord i emne eller afsender får aldrig kategori, flyttes aldrig og tæller ikke med i nulstilling.</div><form class="rowf" data-act="sg_never" style="margin-top:8px"><input class="field" id="nv" aria-label="Rør aldrig-ord" value="${esc(neverList().join(", "))}"><button class="btn">Gem</button></form></div>`;
+  }
+
+  async function sagaAct(act, el) {
+    if (!act.startsWith("sg:")) return false;
+    const p = act.split(":"), k = p[1];
+    if (k === "co") { S.co = p.slice(2).join(":"); await afterCoChange(); return true; }
+    if (k === "pause") { const n = !isPaused(); ls.set("saga.paused", n); J.add({ action: "pause", source: "knap", detail: n ? "Saga sat på pause" : "Saga genoptaget" }); renderCtl(); toast(n ? "Saga er på pause." : "Saga er genoptaget."); if (S.tab === "jr") renderJournal(); return true; }
+    if (k === "dry") { ls.set("saga.dry", !isDry()); renderCtl(); if (S.tab === "clean") renderClean(); return true; }
+    if (k === "delco") { ls.set("saga.companies", companies().filter((c) => c.id !== p[2])); if (S.co === p[2]) S.co = ""; S.waiting = null; renderCoBar(); await renderCo(); return true; }
+    if (k === "wd") { S.waitDays = +p[2]; await renderFu(); return true; }
+    if (k === "fu") { await followUp(p[2], +p[3]); return true; }
+    if (k === "venter") { const w = (S.waiting || []).find((x) => x.id === p[2]); if (!w) return true; await execOps([{ kind: "cat", id: w.id, state: "Venter", why: "ingen svar efter " + w.dage + " dage", prev: w.prev, next: w.prev.filter((c) => !Sg.isSagaCat(c)).concat([Sg.catName("Venter")]), fra: w.til.join(", "), emne: w.emne, company: w.company }], "Mærk Venter", "venter på svar"); return true; }
+    if (k === "remind") { const w = (S.waiting || []).find((x) => x.id === p[2]); if (!w) return true; await ask("Skriv en høflig påmindelse som kladde til denne mail: emne «" + L.clip(w.emne, 100) + "», sendt til " + L.clip(w.til.join(", "), 100) + " for " + w.dage + " dage siden uden svar. Tone: " + TONE[S.agentTone] + ". Gem kun som kladde. Send den IKKE.", { shown: "Skriv påmindelse til " + w.til.join(", ") }); return true; }
+    if (k === "close") { await runClose(); return true; }
+    if (k === "speakclose") { speak(S.closeText || ""); return true; }
+    if (k === "triex") { el.checked ? S.triEx.delete(p[2]) : S.triEx.add(p[2]); return true; }
+    if (k === "tri") {
+      const plan = triPlan(), r = await execOps(plan.items, "Fem tilstande", "fem tilstande");
+      if (r && !r.dry && r.ok) { for (const it of plan.items) { const m = findMsg(it.id); if (m) m.categories = it.next; } }
+      await renderClean(); return true;
+    }
+    if (k === "reset") { if (p[2] === "find") await resetFind(+p[3]); else await resetGo(); return true; }
+    if (k === "undo") { try { await undoEntry(p[2]); toast("Fortrudt."); S.ov = null; S.piles = null; await loadOv(); } catch (e) { showErr("Kunne ikke fortryde: " + e.message); } await renderJournal(); return true; }
+    if (k === "undoall") { await undoToday(); return true; }
+    if (k === "jp") { S.jf.p = p[2]; await renderJournal(); return true; }
+    if (k === "jact") { S.jf.a = p[2] || ""; await renderJournal(); return true; }
+    if (k === "exp") { const list = jFiltered(), day = new Date().toISOString().slice(0, 10); if (p[2] === "csv") dl("saga-journal-" + day + ".csv", Sg.toCSV(list, coName), "text/csv;charset=utf-8"); else dl("saga-journal-" + day + ".jsonl", Sg.toJSONL(list), "application/x-ndjson"); return true; }
+    return false;
+  }
+  async function sagaSubmit(act, f) {
+    if (act === "sg_addco") { const c = Sg.makeCompany($("cn").value, $("cd").value, $("ck").value, companies()); if (!c) return true; ls.set("saga.companies", companies().concat([c])); S.waiting = null; renderCoBar(); toast("Virksomhed tilføjet: " + c.name); await renderCo(); return true; }
+    if (act === "sg_never") { ls.set("saga.never", Sg.splitList($("nv").value)); S.triEx = new Set(); S.reset = null; toast("Gemt."); await renderJournal(); return true; }
+    if (act === "sg_jsearch") { S.jf.q = $("jq").value.trim(); await renderJournal(); return true; }
+    return false;
+  }
+
   /* ---------- Hændelser ---------- */
   document.addEventListener("click", (e) => { const l = e.target.closest && e.target.closest(".rl"); if (l) { l.classList.add("on"); setTimeout(() => l.classList.remove("on"), 1800); } });
   document.addEventListener("click", async (e) => {
@@ -540,11 +781,12 @@
     const act = el.dataset.act, [a, b, c] = act.split(":");
     if (el.tagName === "FORM") return;
     try {
+      if (await sagaAct(act, el)) return;
       if (a === "tab") return tab(b);
       if (a === "fold") { S.openFold = act.split(":").slice(1).join(":"); return renderFolders(); }
       if (act === "savereport") return saveReport(true);
       if (a === "signin") { $("lerr").textContent = ""; try { await AppAuth.signIn(); $("login").hidden = true; return start(); } catch (er) { $("lerr").textContent = er.message; return; } }
-      if (a === "refresh") { S.folders = S.piles = S.habits = S.person = S.style = S.since = null; S.report = undefined; await loadOv(); return renderers[S.tab](); }
+      if (a === "refresh") { S.folders = S.piles = S.habits = S.person = S.style = S.since = S.waiting = S.flagged = S.reset = null; S.report = undefined; await loadOv(); return renderers[S.tab](); }
       if (a === "ask") return ask(el._q);
       if (a === "mic") return mic();
       if (a === "voice") { $("vpanel").hidden = !$("vpanel").hidden; if (!$("vpanel").hidden) fillVoiceUi(); return; }
@@ -572,6 +814,7 @@
   });
   document.addEventListener("submit", async (e) => {
     const f = e.target.closest("form[data-act]"), act = f && f.dataset.act; if (!f) return; e.preventDefault();
+    if (act.startsWith("sg_")) return sagaSubmit(act, f);
     if (act === "manmove") return manMove(f);
     if (act === "foldmove") return foldMove(f);
     if (act === "srsearch") { const t = $("srq").value.trim().toLowerCase(); if (!t) return; let addr = t.includes("@") ? t : null; if (!addr && S.ov) { const hit = S.ov.inbox.find((m) => L.fromOf(m).name && L.fromOf(m).name.toLowerCase().includes(t)); addr = hit && L.fromOf(hit).address; } if (!addr) return toast("Fandt ingen i indbakken med det navn. Skriv e-mailadressen."); S.person = null; return openPerson(addr); }
@@ -598,18 +841,19 @@
     if (DEMO) {
       S.mock = Mock.create({ agentDelay: qs.get("fast") ? 0 : 350 });
       window.__demo = S.mock; // kun demo: bruges til test
-      graph = G.createGraph({ getToken: async () => "demo", fetchImpl: S.mock.fetchImpl, allowMove: !!cfg.directMove }); agent = S.mock.agent;
+      graph = G.createGraph({ getToken: async () => "demo", fetchImpl: S.mock.fetchImpl, allowMove: !!cfg.directMove, isPaused }); agent = S.mock.agent;
       $("demo").hidden = false;
     } else {
       if (!graph) {
         if (/^INDSÆT/.test(cfg.clientId || "INDSÆT")) { showErr("config.js mangler clientId/tenant (guiden, trin 3). Du kan prøve demoen: ?demo=1"); $("login").hidden = false; $("signin").disabled = true; return; }
         try { await AppAuth.init(S.inOutlook); } catch (e) { showErr("Login fejlede: " + e.message); return; }
-        graph = G.createGraph({ getToken: () => AppAuth.token(AppAuth.graphScopes()), allowMove: !!cfg.directMove });
+        graph = G.createGraph({ getToken: () => AppAuth.token(AppAuth.graphScopes()), allowMove: !!cfg.directMove, isPaused });
         agent = AgentLib.createAgent({ getToken: (sc) => AppAuth.token(sc), cfg });
       }
       if (!AppAuth.signedIn) { $("login").hidden = false; return; }
     }
     await graph.init();
+    renderCtl(); renderCoBar();
     chips(); await loadOv(); S.inOutlook ? trackItem() : 0;
     if (S.tab !== "chat") renderers[S.tab]();
     await Promise.all([loadWx(), loadNews()]); if (S.ov) { const el = addMsg("bot", briefingHtml()); briefingButtons(el); } else addMsg("bot", md("Hej, jeg er **" + esc(PN()) + "**."));
@@ -630,7 +874,7 @@
       try {
         await loadOv();
         const talking = azAudio || (window.speechSynthesis && speechSynthesis.speaking);
-        if (S.tab !== "chat" && !talking) { S.folders = S.piles = S.habits = S.person = S.style = S.since = null; S.report = undefined; renderers[S.tab](); }
+        if (S.tab !== "chat" && !talking) { S.folders = S.piles = S.habits = S.person = S.style = S.since = S.waiting = S.flagged = null; S.report = undefined; renderers[S.tab](); }
       } finally { S.loading = false; }
     };
     setInterval(auto, 60000);
